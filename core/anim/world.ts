@@ -200,6 +200,43 @@ export class World {
     return base;
   }
 
+  /** Projected framing data for QA: where heads and props land on screen. */
+  diagnostics() {
+    if (!this.stage) return null;
+    const stage = this.stage;
+    const width = this.payload.width;
+    const height = this.payload.height;
+    const project = (v: THREE.Vector3) => {
+      const p = v.clone().project(this.camera);
+      return { x: (p.x * 0.5 + 0.5) * width, y: (-p.y * 0.5 + 0.5) * height, z: p.z };
+    };
+    const heads: Array<{ id: string; x: number; y: number; radius: number }> = [];
+    for (const [id, rig] of stage.characters) {
+      const headPos = new THREE.Vector3();
+      rig.head.getWorldPosition(headPos);
+      const p = project(headPos);
+      const edge = project(headPos.clone().add(new THREE.Vector3(0.27, 0, 0)));
+      heads.push({ id, x: Math.round(p.x), y: Math.round(p.y), radius: Math.round(Math.abs(edge.x - p.x)) });
+    }
+    const props = stage.scene.props.map((prop) => {
+      const p = project(new THREE.Vector3(prop.x, 1.1, prop.z));
+      return { id: prop.id, kind: prop.kind, x: Math.round(p.x), y: Math.round(p.y), inFrame: p.x > 0 && p.x < width && p.y > 0 && p.y < height && p.z < 1 };
+    });
+    const camTarget = project(new THREE.Vector3(stage.scene.camera.focusX, stage.scene.camera.focusY, stage.scene.camera.focusZ));
+    return {
+      sceneId: stage.scene.id,
+      camera: {
+        position: this.camera.position.toArray().map((n) => Number(n.toFixed(2))),
+        fov: this.camera.fov,
+        targetScreen: { x: Math.round(camTarget.x), y: Math.round(camTarget.y) },
+      },
+      heads,
+      props,
+      width,
+      height,
+    };
+  }
+
   renderAt(globalTime: number) {
     const t = clamp(globalTime, 0, this.duration - 1e-4);
     let acc = 0;
@@ -220,12 +257,14 @@ export class World {
     const stage = this.stage;
     const local = clamp(t - this.payload.timings[index].start, 0, stage.timing.duration);
 
-    // Long scenes get a second camera setup so pacing stays at ~3s per shot,
-    // matching the reference videos, instead of one 7s lock-off.
-    const cutAt = 0.58;
-    const altShot: 'medium' | 'closeup' = stage.scene.camera.shot === 'wide' ? 'medium' : 'closeup';
-    const useAlt = stage.timing.duration > 6.0 && local > stage.timing.duration * cutAt;
-    const camCue = useAlt ? { ...stage.scene.camera, shot: altShot, move: 'handheld' as const } : stage.scene.camera;
+    // Long scenes get a second camera angle (same shot size, different position)
+    // so pacing stays around 3s per shot without ever re-cropping the subject.
+    const cutAt = 0.55;
+    const useAlt = stage.timing.duration > 5.6 && local > stage.timing.duration * cutAt;
+    const base = stage.scene.camera;
+    const camCue = useAlt
+      ? { ...base, move: 'handheld' as const, focusX: base.focusX - 0.55, focusZ: base.focusZ, fov: base.fov ? base.fov + 3 : base.fov }
+      : base;
     const camLocal = useAlt ? local - stage.timing.duration * cutAt : local;
     const camDuration = useAlt ? stage.timing.duration * (1 - cutAt) : stage.timing.duration;
     const pose = cameraPose(camCue, camLocal, camDuration, stage.setScale);

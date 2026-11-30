@@ -761,3 +761,83 @@ textarea.idea::placeholder {
 ::-webkit-scrollbar-track {
   background: transparent;
 }
+
+/* ---------------- script review ---------------- */
+.script-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: min(760px, 100%);
+  margin: 0 auto;
+  padding-bottom: 8px;
+}
+
+.script-scene {
+  background: var(--card, #141414);
+  border: 1px solid #232323;
+  border-radius: 12px;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.script-meta {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: 12px;
+}
+
+.scene-num {
+  font-variant-numeric: tabular-nums;
+  color: #8d8d8d;
+  letter-spacing: 0.08em;
+}
+
+.scene-purpose {
+  color: #a8a8a8;
+  font-style: italic;
+}
+
+.script-line {
+  width: 100%;
+  resize: vertical;
+  background: #0d0d0d;
+  color: var(--text, #f2f2f2);
+  border: 1px solid #262626;
+  border-radius: 8px;
+  padding: 10px 12px;
+  font: inherit;
+  line-height: 1.45;
+}
+
+.script-line:focus {
+  outline: none;
+  border-color: #4a4a4a;
+}
+
+.script-tools {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12px;
+}
+
+.link-btn {
+  background: none;
+  border: none;
+  color: #d8d8d8;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.link-btn:disabled {
+  color: #666;
+  cursor: default;
+}

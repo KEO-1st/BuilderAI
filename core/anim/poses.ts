@@ -30,6 +30,8 @@ export interface Pose {
   lean: Vec3;
   /** root forward movement in metres (used by walk/run in place) */
   stride: number;
+  /** 0..1 finger curl, so hands can grip a prop or press a button */
+  grip?: number;
 }
 
 const zero = (): Record<Joint, Vec3> =>
@@ -42,7 +44,7 @@ export function emptyPose(): Pose {
   j.shoulderR = [2, 0, 7];
   j.elbowL = [-8, 0, 0];
   j.elbowR = [-8, 0, 0];
-  return { j, hip: 0, lean: [0, 0, 0], stride: 0 };
+  return { j, hip: 0, lean: [0, 0, 0], stride: 0, grip: 0 };
 }
 
 function set(p: Pose, joint: Joint, x: number, y: number, z: number) {
@@ -116,6 +118,33 @@ export function actionPose(action: ActionId, t: number, duration: number, seed =
       p.j.spine[0] += beat2 * 1.4;
       break;
     }
+    case 'press': {
+      const push = Math.max(0, Math.sin(t * 5.5));
+      set(p, 'shoulderR', -74, 0, 10);
+      set(p, 'elbowR', -34 + push * 20, 0, 0);
+      set(p, 'wristR', 0, 0, -4);
+      set(p, 'shoulderL', 0, 0, -10);
+      set(p, 'elbowL', -18, 0, 0);
+      p.grip = 0.55 + push * 0.4;
+      p.j.neck[0] += -4;
+      p.j.neck[1] -= 7;
+      p.lean[0] = -3;
+      break;
+    }
+    case 'type': {
+      const tap = Math.sin(t * 22);
+      set(p, 'shoulderR', -58, 0, 12);
+      set(p, 'elbowR', -66 + tap * 5, 0, 0);
+      set(p, 'wristR', tap * 8, 0, 0);
+      set(p, 'shoulderL', -58, 0, -12);
+      set(p, 'elbowL', -66 - tap * 5, 0, 0);
+      set(p, 'wristL', -tap * 8, 0, 0);
+      p.grip = 0.35;
+      p.lean[0] = -5;
+      p.j.spine[0] = -4;
+      p.j.neck[0] = -8;
+      break;
+    }
     case 'point': {
       const raise = easeInOut(clamp(t / 0.35, 0, 1));
       set(p, 'shoulderR', (-88 * raise), 0, (8 + 12 * raise));
@@ -176,6 +205,7 @@ export function actionPose(action: ActionId, t: number, duration: number, seed =
       set(p, 'shoulderL', -62, 0, -12);
       set(p, 'elbowL', -62, 0, 0);
       p.j.spine[0] += -2;
+      p.grip = 1;
       break;
     }
     case 'inspect': {
@@ -187,6 +217,7 @@ export function actionPose(action: ActionId, t: number, duration: number, seed =
       p.j.elbowR = [-70 * lean, 0, 0];
       p.j.shoulderL = [8, 0, -12];
       p.j.elbowL = [-46 * lean, 0, 0];
+      p.grip = 0.8;
       break;
     }
     case 'celebrate': {
@@ -249,6 +280,7 @@ export function actionPose(action: ActionId, t: number, duration: number, seed =
       set(p, 'shoulderR', -96 * l, 0, 10);
       set(p, 'elbowL', -14, 0, 0);
       set(p, 'elbowR', -14, 0, 0);
+      p.grip = 0.9;
       p.j.kneeL = [24 * l, 0, 3];
       p.j.kneeR = [24 * l, 0, -3];
       break;
@@ -283,6 +315,7 @@ export function blendPose(a: Pose, b: Pose, w: number): Pose {
     a.lean[2] + (b.lean[2] - a.lean[2]) * t,
   ];
   out.stride = a.stride + (b.stride - a.stride) * t;
+  out.grip = (a.grip ?? 0) + ((b.grip ?? 0) - (a.grip ?? 0)) * t;
   return out;
 }
 

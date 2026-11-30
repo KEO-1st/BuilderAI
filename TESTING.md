@@ -1,5 +1,14 @@
 # TESTING
 
+## Render QA (automatic)
+
+`core/qa/review.ts` inspects sampled frames, the audio stream and the storyboard:
+duration, black frames, exposure, audio level/clipping, frozen frames, hard cuts,
+narration coverage, staged characters, caption timing, **visuals match narration**
+(each line must mention its location or prop) and **environment coherence**
+(≤3 distinct locations). Failing checks trigger a limited retry; warnings are
+reported to the user, not hidden.
+
 ## Commands
 
 ```bash
@@ -8,10 +17,13 @@ npm test                                       # unit tests
 node scripts/render-cli.mjs "idea" --out media/check          # full pipeline, 1080x1920
 node scripts/render-cli.mjs "idea" --width 540 --height 960 --out media/fast
 node scripts/render-cli.mjs "idea" --stills 1,4,8 --out media/stills
+node scripts/render-cli.mjs "idea" --provider piper --rate 1.12 --out media/check
+node scripts/benchmark.mjs --width 720 --height 1280     # 3-scene benchmark
+node scripts/render-cli.mjs "idea" --stills 1.5,7,16    # inspect framing without a full render
 npx electron . --smoke                         # launches the real desktop window and saves a UI capture
 ```
 
-## Unit tests (`tests/run.ts`, 12 tests)
+## Unit tests (`tests/run.ts`, 14 tests)
 
 - Five distinct, deterministic concepts per idea; eight beats each.
 - Same idea produces the same concept set; different ideas produce different scripts.

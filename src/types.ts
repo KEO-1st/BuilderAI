@@ -17,6 +17,15 @@ export interface AppInfo {
   settings: Settings;
 }
 
+export interface NarrationProviderInfo {
+  id: 'piper' | 'sapi' | 'manual' | 'elevenlabs';
+  label: string;
+  available: boolean;
+  detail: string;
+  voices: Array<{ id: string; label: string; note?: string }>;
+  requiresKey?: boolean;
+}
+
 export interface PipelineEvent {
   projectId: string;
   stage: string;
@@ -30,7 +39,18 @@ declare global {
       getInfo(): Promise<AppInfo>;
       generateConcepts(idea: string): Promise<{ concepts: Concept[]; provider: string; detail: string }>;
       buildStoryboard(idea: string, conceptId: string, concepts: Concept[]): Promise<{ storyboard: Storyboard; provider: string; issues: string[] }>;
-      render(payload: { idea: string; conceptId: string; concepts: Concept[]; feedback?: string; seedBump?: number }): Promise<ProjectRecord>;
+      render(payload: {
+        idea: string;
+        conceptId: string;
+        concepts: Concept[];
+        storyboard?: Storyboard;
+        manualFiles?: Record<string, string>;
+        feedback?: string;
+        seedBump?: number;
+      }): Promise<ProjectRecord>;
+      listNarrationProviders(): Promise<{ providers: NarrationProviderInfo[]; selected: string }>;
+      previewNarration(text: string, sceneId: string): Promise<{ path: string; url: string }>;
+      pickAudio(sceneIds: string[]): Promise<Record<string, string>>;
       approve(projectId: string): Promise<ProjectRecord>;
       listProjects(): Promise<ProjectRecord[]>;
       getProject(id: string): Promise<ProjectRecord | null>;

@@ -127,6 +127,36 @@ export async function reviewRender(input: ReviewInput): Promise<QaReport> {
   const wordIssues = input.timings.filter((t) => t.captions.some((c) => c.end > t.duration + 0.25));
   add('Caption timing', wordIssues.length === 0, `${wordIssues.length} scene(s) with captions past their end`);
 
+  // Narration/visual agreement: every line should share vocabulary with what
+  // the scene actually stages (props, objective, environment), so a line about
+  // a receipt is not illustrated by unrelated exercise animation.
+  const envWords: Record<string, string[]> = {
+    store: ['shelf', 'register', 'counter', 'store', 'shop', 'ticket', 'price', 'cash'],
+    elevator: ['elevator', 'lift', 'button', 'panel', 'floor', 'door'],
+    lab: ['lab', 'machine', 'gauge', 'bench', 'monitor', 'pressure', 'valve', 'engineer'],
+    train: ['train', 'rail', 'wheel', 'track', 'carriage', 'conductor'],
+    space: ['space', 'station', 'orbit', 'airlock', 'capsule', 'gravity'],
+    kitchen: ['kitchen', 'coffee', 'cup', 'counter', 'sink', 'fridge'],
+    street: ['street', 'road', 'city', 'outside', 'traffic'],
+    stage: ['stage', 'audience', 'mic', 'spotlight', 'speech'],
+    room: ['room', 'desk', 'chair', 'lamp', 'window', 'office'],
+    desert: ['desert', 'sand', 'canyon', 'horizon', 'rock'],
+  };
+  const offTopic = input.storyboard.scenes.filter((s) => {
+    const line = s.narration.text.toLowerCase();
+    const words = [...(envWords[s.environment] ?? []), ...s.props.map((p) => p.kind.replace(/-/g, ' '))];
+    if (words.length === 0) return false;
+    return !words.some((w) => line.includes(w.split(' ')[0]));
+  });
+  add(
+    'Visuals match narration',
+    offTopic.length === 0,
+    offTopic.length ? `${offTopic.length} scene(s) never mention their location or prop: ${offTopic.map((s) => s.id).join(', ')}` : 'every line names its location or prop',
+    'warn',
+  );
+  const envs = new Set(input.storyboard.scenes.map((s) => s.environment));
+  add('Environment coherence', envs.size <= 3, `${envs.size} distinct location(s) across ${input.storyboard.scenes.length} scenes`, 'warn');
+
   const failed = checks.filter((c) => c.status === 'fail').length;
   return {
     ok: failed === 0,

@@ -1,6 +1,6 @@
 # PROJECT_STATE
 
-Last updated: session 1, end of session.
+Last updated: session 2 (creative quality overhaul).
 
 ## Product status
 
@@ -11,6 +11,14 @@ approve/regenerate → titles, thumbnails, description and tags.
 The product is a real Electron desktop application, not a browser tab. The
 animation style is original toon-3D (oriented by, not copied from, the reference
 videos) and is still at an early art-quality level.
+
+Session 2 replaced the creative foundation: the script now stays on the user's
+subject, each short stays in one location, characters have a layered costume and
+a large-face rig, and narration is Piper neural speech by default. The app has a
+script approval screen with per-line preview and manual audio import, and the
+Settings panel exposes provider, voice, pace and an optional ElevenLabs key.
+Latest full render: 56.9 s, 13/14 QA checks passing (one warning: three lines
+never name their location or prop).
 
 ## Working
 

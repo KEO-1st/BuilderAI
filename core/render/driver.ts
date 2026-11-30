@@ -144,6 +144,30 @@ export async function renderFrames(payload: RenderPayload, opts: RenderOptions):
   }
 }
 
+/** Frame-level diagnostics (framing, prop visibility) at given timestamps. */
+export async function inspectFrames(payload: RenderPayload, times: number[], chromePath?: string): Promise<unknown[]> {
+  const browser = await launchBrowser(chromePath);
+  try {
+    const page = await preparePage(browser, payload, renderPageUrl());
+    const out: unknown[] = [];
+    for (const t of times) {
+      await page.evaluate((time: number) => (window as unknown as { __renderFrame: (t: number) => boolean }).__renderFrame(time), t);
+      out.push(
+        await page.evaluate(
+          (time: number) => {
+            const w = window as unknown as { __diagnostics?: () => unknown };
+            return { time, diagnostics: w.__diagnostics ? w.__diagnostics() : null };
+          },
+          t,
+        ),
+      );
+    }
+    return out;
+  } finally {
+    await browser.close().catch(() => undefined);
+  }
+}
+
 /** Render one still frame (used for thumbnails and debug inspection). */
 export async function renderStill(payload: RenderPayload, atSeconds: number, outPath: string, chromePath?: string): Promise<void> {
   const started = Date.now();

@@ -27,7 +27,20 @@ npm start            # builds UI + main + render bundle, then launches the app
 - Working directory: repository root.
 - Desktop shell: Electron (Tauri unavailable: no Rust, no MSVC on this PC).
 
-## What was just implemented (session 1)
+## What was just implemented (session 2)
+
+- Story templates rewritten so every beat stays on the user's subject; one
+  environment per short; extra characters only when the line mentions someone.
+- Character rig: layered costume, hats, fingers, new large-feature face texture.
+- Camera retuned (medium 4.3 m / wide 5.4 m / close-up 2.6 m); close-ups centre
+  the actor; long scenes cut to a second angle of the same size.
+- Narration providers: Piper (default, offline), SAPI, manual upload, optional
+  ElevenLabs. Script screen with per-line editing/preview and audio import.
+- QA: "Visuals match narration" and "Environment coherence" checks added.
+- Verified: typecheck, 14 unit tests, Electron smoke, full 720x1280 render
+  (56.9 s, 13/14 QA, 1 warning: 3 lines never name their location or prop).
+
+## What was implemented (session 1)
 
 - Full product skeleton: storyboard IR, story engine, Three.js animation engine,
   headless frame renderer, offline TTS, procedural audio, ffmpeg assembly,
@@ -37,10 +50,17 @@ npm start            # builds UI + main + render bundle, then launches the app
 
 ## Exact next action
 
-1. Open the app with `npm start`, type an idea, follow the five-concept flow and
-   watch a full render inside the app (this is the last unverified path; the
-   pipeline itself is verified headlessly).
-2. Then pick one of the polish items in `ROADMAP.md` → "Next up".
+1. Run `npm start`, pick a concept, open the new **script screen**, edit a line,
+   press "Hear this line", then "Render video". This proves the new IPC paths
+   (`narration:preview`, `narration:providers`, `audio:pick`, edited storyboard
+   render) inside the real desktop window — they are built and typechecked but
+   not yet exercised through the UI.
+2. Art pass on the store/diner set: the room is too wide, so medium shots leave
+   large empty walls. Add foreground dressing (shelving ends, hanging signs) or
+   reduce set width so every medium shot is filled.
+3. Then forced alignment: use ElevenLabs `with-timestamps` when that provider is
+   active, and evaluate WhisperX for Piper audio, so captions are word-accurate
+   instead of proportional. Document the install cost before committing to it.
 
 ## Commands
 
@@ -61,8 +81,11 @@ npx electron . --smoke        # writes ui-smoke.png into the app data folder
 - **Renderer is headless Chrome + `puppeteer-core`**, using in-page
   `canvas.toDataURL` capture (~50 ms/frame) instead of CDP screenshots
   (~780 ms/frame). Do not switch back to `page.screenshot`.
-- **Narration**: Windows SAPI only. Voice can be changed in Settings. Robotic
-  quality is a known limitation.
+- **Narration**: Piper (`python -m piper`, voice models in
+  `%APPDATA%/builderai/voices`) is the default; SAPI is the fallback. Piper must
+  write a WAV via `-f` — `--output-raw` deadlocks because its stdout is not read.
+  ElevenLabs is opt-in with a key and is non-commercial on the free tier.
+  Captions are proportional word timings, not forced alignment (known gap).
 - **No cloud AI**: local deterministic story engine by default; a local
   OpenAI-compatible server can be configured in Settings (`BUILDERAI_LLM_URL`,
   `BUILDERAI_LLM_MODEL`). Fallback is automatic and validated.

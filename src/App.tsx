@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { AppInfo, Concept, PipelineEvent, ProjectRecord, Settings } from './types';
+import type { AppInfo, Concept, NarrationProviderInfo, PipelineEvent, ProjectRecord, Settings, Storyboard } from './types';
 
-type Screen = 'home' | 'concepts' | 'producing' | 'review' | 'publish';
+type Screen = 'home' | 'concepts' | 'script' | 'producing' | 'review' | 'publish';
 
 const STAGE_LABELS: Record<string, string> = {
   concepts: 'Ideas',
@@ -34,6 +34,10 @@ export default function App() {
   const [settings, setSettings] = useState<Settings | null>(null);
   const [qaOpen, setQaOpen] = useState(false);
   const [copied, setCopied] = useState('');
+  const [script, setScript] = useState<Storyboard | null>(null);
+  const [providers, setProviders] = useState<NarrationProviderInfo[]>([]);
+  const [manualFiles, setManualFiles] = useState<Record<string, string>>({});
+  const [previewing, setPreviewing] = useState('');
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
   const refreshProjects = useCallback(async () => {
@@ -45,6 +49,7 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    window.builderai.listNarrationProviders().then((r) => setProviders(r.providers)).catch(() => undefined);
     window.builderai.getInfo().then((i) => {
       setInfo(i);
       setSettings(i.settings);
@@ -87,6 +92,21 @@ export default function App() {
     }
   }
 
+  async function writeScript() {
+    if (!selectedConcept) return;
+    setBusy(true);
+    setError('');
+    try {
+      const res = await window.builderai.buildStoryboard(idea.trim(), selectedConcept.id, concepts);
+      setScript(res.storyboard);
+      setScreen('script');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   const runRender = useCallback(
     async (mode: 'new' | 'regenerate') => {
       if (!selectedConcept) return;
@@ -100,6 +120,8 @@ export default function App() {
           idea: idea.trim(),
           conceptId: selectedConcept.id,
           concepts,
+          storyboard: script ?? undefined,
+          manualFiles: Object.keys(manualFiles).length ? manualFiles : undefined,
           feedback: mode === 'regenerate' ? feedback.trim() || undefined : undefined,
           seedBump: mode === 'regenerate' ? (project ? 3 : 1) : 0,
         });
@@ -113,8 +135,44 @@ export default function App() {
         setBusy(false);
       }
     },
-    [concepts, feedback, idea, project, refreshProjects, selectedConcept],
+    [concepts, feedback, idea, manualFiles, project, refreshProjects, script, selectedConcept],
   );
+
+  useEffect(() => {
+    if (screen !== 'script') return;
+    window.builderai.listNarrationProviders().then((r) => setProviders(r.providers)).catch(() => undefined);
+  }, [screen]);
+
+  const activeProvider = providers.find((p) => p.id === settings?.narrationProvider);
+
+  async function preview(sceneId: string, text: string) {
+    if (!text.trim()) return;
+    setPreviewing(sceneId);
+    try {
+      const { url } = await window.builderai.previewNarration(text, sceneId);
+      await new Audio(url).play();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setPreviewing('');
+    }
+  }
+
+  async function importAudio() {
+    if (!script) return;
+    try {
+      const files = await window.builderai.pickAudio(script.scenes.map((s) => s.id));
+      setManualFiles((prev) => ({ ...prev, ...files }));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  function updateLine(sceneId: string, text: string) {
+    setScript((s) =>
+      s ? { ...s, scenes: s.scenes.map((sc) => (sc.id === sceneId ? { ...sc, narration: { ...sc.narration, text } } : sc)) } : s,
+    );
+  }
 
   async function approve() {
     if (!project) return;
@@ -253,9 +311,63 @@ export default function App() {
               <button className="btn ghost" onClick={() => setScreen('home')}>
                 Back
               </button>
-              <button className="btn primary" onClick={() => runRender('new')} disabled={!selectedConcept || busy}>
-                Build this one
+              <button className="btn primary" onClick={writeScript} disabled={!selectedConcept || busy}>
+                {busy ? 'Writing…' : 'Write the script'}
               </button>
+            </div>
+          </>
+        )}
+
+        {screen === 'script' && script && (
+          <>
+            <div className="page-head">
+              <div>
+                <h2>{script.meta.title}</h2>
+                <p>
+                  {script.scenes.length} scenes · {activeProvider ? `${activeProvider.label}${activeProvider.available ? '' : ' (unavailable)'}` : 'Narration'} · edit any line
+                </p>
+              </div>
+              <div className="actions-row">
+                <button className="btn ghost" onClick={() => setScreen('concepts')}>
+                  Back
+                </button>
+                <button className="btn primary" onClick={() => runRender('new')} disabled={busy}>
+                  Render video
+                </button>
+              </div>
+            </div>
+            <div className="script-list">
+              {script.scenes.map((scene, i) => (
+                <div className="script-scene" key={scene.id}>
+                  <div className="script-meta">
+                    <span className="scene-num">{String(i + 1).padStart(2, '0')}</span>
+                    <span className="faint">
+                      {scene.environment} · {scene.camera.shot} · {Math.round(scene.duration)}s
+                    </span>
+                    <span className="scene-purpose">{scene.objective}</span>
+                  </div>
+                  <textarea
+                    className="script-line"
+                    value={scene.narration.text}
+                    onChange={(e) => updateLine(scene.id, e.target.value)}
+                    rows={2}
+                  />
+                  <div className="script-tools">
+                    <span className="faint">
+                      {manualFiles[scene.id] ? manualFiles[scene.id].split(/[\\/]/).pop() : 'App-generated voice'}
+                    </span>
+                    <button className="link-btn" onClick={() => preview(scene.id, scene.narration.text)} disabled={previewing === scene.id}>
+                      {previewing === scene.id ? 'Generating…' : 'Hear this line'}
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+            <div className="footer-actions">
+              <button className="btn ghost" onClick={importAudio}>
+                Use my own audio (one file per scene)
+              </button>
+              <span className="faint">{Object.keys(manualFiles).length} of {script.scenes.length} scenes have imported audio</span>
             </div>
           </>
         )}
@@ -480,19 +592,75 @@ export default function App() {
             {settings && (
               <>
                 <div className="field">
-                  <label>Narration voice</label>
+                  <label>Narration provider</label>
+                  <select
+                    value={settings.narrationProvider}
+                    onChange={async (e) => {
+                      const next = await window.builderai.saveSettings({
+                        narrationProvider: e.target.value as Settings['narrationProvider'],
+                        voice: undefined,
+                      });
+                      setSettings(next);
+                    }}
+                  >
+                    {(providers.length ? providers : [{ id: 'piper', label: 'Piper (offline neural)', available: true, detail: '', voices: [] } as NarrationProviderInfo]).map(
+                      (p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.label}
+                          {p.available ? '' : ' — unavailable'}
+                        </option>
+                      ),
+                    )}
+                  </select>
                   <select
                     value={settings.voice ?? ''}
                     onChange={async (e) => setSettings(await window.builderai.saveSettings({ voice: e.target.value }))}
                   >
-                    <option value="">Best available</option>
-                    {(info?.voices ?? []).map((v) => (
-                      <option key={v.name} value={v.name}>
-                        {v.name} ({v.culture})
+                    <option value="">Default voice</option>
+                    {(activeProvider?.voices ?? info?.voices.map((v) => ({ id: v.name, label: `${v.name} (${v.culture})` })) ?? []).map((v) => (
+                      <option key={v.id} value={v.id}>
+                        {v.label}
                       </option>
                     ))}
                   </select>
-                  <span className="hint">Offline Windows voices. No account, no API key.</span>
+                  <span className="hint">
+                    {activeProvider?.detail ?? 'Piper runs offline with neural voices — no account, no API key.'}
+                  </span>
+                </div>
+
+                <div className="field">
+                  <label>Speech pace: {settings.narrationRate?.toFixed(2) ?? '1.00'}×</label>
+                  <input
+                    type="range"
+                    min={0.8}
+                    max={1.4}
+                    step={0.05}
+                    value={settings.narrationRate ?? 1}
+                    onChange={(e) => setSettings({ ...settings, narrationRate: Number(e.target.value) })}
+                    onMouseUp={() => window.builderai.saveSettings({ narrationRate: settings.narrationRate })}
+                  />
+                  <span className="hint">Lower sounds calmer and slows delivery; higher is snappier.</span>
+                </div>
+
+                <div className="field">
+                  <label>ElevenLabs (optional)</label>
+                  <input
+                    type="password"
+                    placeholder="API key"
+                    value={settings.elevenLabsKey ?? ''}
+                    onChange={(e) => setSettings({ ...settings, elevenLabsKey: e.target.value })}
+                    onBlur={() => window.builderai.saveSettings({ elevenLabsKey: settings.elevenLabsKey })}
+                  />
+                  <input
+                    type="text"
+                    placeholder="Voice ID (optional)"
+                    value={settings.elevenLabsVoiceId ?? ''}
+                    onChange={(e) => setSettings({ ...settings, elevenLabsVoiceId: e.target.value })}
+                    onBlur={() => window.builderai.saveSettings({ elevenLabsVoiceId: settings.elevenLabsVoiceId })}
+                  />
+                  <span className="hint">
+                    Stored only on this PC. Free tier is for non-commercial use with attribution; check ElevenLabs terms before publishing.
+                  </span>
                 </div>
 
                 <div className="field">

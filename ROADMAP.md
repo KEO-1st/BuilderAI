@@ -17,6 +17,18 @@
 - [x] Local project storage outside the repo, recent-projects list
 - [ ] Installable `.exe` (electron-builder) — deferred
 
+## Milestone 2b — Creative quality overhaul (session 2, done)
+
+- [x] Reference-driven visual spec (thick-outline toon characters, detailed sets)
+- [x] Script rewritten to stay on the subject; one location per short
+- [x] Layered costume, hats, hands, large-feature face texture
+- [x] Camera distances retuned; close-ups centre the actor
+- [x] Narration providers (Piper default) + script approval screen + manual audio
+- [x] QA: visuals-match-narration and environment-coherence checks
+- [ ] Forced alignment for word-accurate captions
+- [ ] Store/diner set dressing so medium shots are not half-empty wall
+- [ ] Character art pass (hair shapes, jaw, hands) to close the gap to Refs
+
 ## Milestone 2 — Story engine (done)
 
 - [x] Five distinct concepts per idea

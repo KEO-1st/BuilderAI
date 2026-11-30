@@ -19,6 +19,8 @@ async function main() {
   const width = Number(getFlag('width') ?? 1080);
   const height = Number(getFlag('height') ?? 1920);
   const stills = getFlag('stills');
+  const narrationProvider = (getFlag('provider') as 'piper' | 'sapi' | 'elevenlabs' | 'manual') ?? 'piper';
+  const narrationRate = Number(getFlag('rate') ?? 1.1);
 
   fs.mkdirSync(dataDir, { recursive: true });
   const projectId = `cli-${Date.now().toString(36)}`;
@@ -29,6 +31,9 @@ async function main() {
     height,
     seed: Number(getFlag('seed') ?? 7),
     useLlm: false,
+    narrationProvider,
+    narrationRate,
+    apiKey: process.env.ELEVENLABS_API_KEY,
     onEvent: (e: { stage: string; percent: number; message: string }) => {
       process.stdout.write(`\r[${e.stage}] ${Math.round(e.percent)}% ${e.message}`.padEnd(110).slice(0, 110));
       if (e.stage === 'done') process.stdout.write('\n');

@@ -26,7 +26,8 @@ editor.
 
 - Vertical 9:16, 1080x1920, 30 fps.
 - Original toon-3D characters: coloured skin tones, distinct hair and outfits,
-  oversize rounded heads, thin limbs, mitten hands, black silhouette outline.
+  oversize rounded heads, thin limbs, hands with modelled fingers, black
+  silhouette outline.
 - Faces are a first-class system: eyes, pupils, brows, mouth, blush, blink,
   eight emotions, gaze that follows the action.
 - Bodies must actually move: idle breathing, walk cycles, run, point, reach,
@@ -40,6 +41,19 @@ editor.
 - Captions: word-by-word, bold uppercase, white with black outline and hard
   shadow, bottom-centre at ~78% height.
 - Pacing: 2–5 s per shot, hook visible at 0:00, no intro cards.
+
+## Shot list rules (session 2)
+
+- One location per short; the idea's topic picks it, narration never teleports
+  to an unrelated set.
+- Medium shots put the character at 55-70% of frame height; wide shots keep the
+  whole body plus set detail, never a speck in an empty room.
+- Close-ups always centre the actor's head. A prop scene is never an extreme
+  close-up.
+- Long scenes cut to a second angle of the same shot size (new position, same
+  framing) so pacing stays near 3 s per shot without cropping the subject.
+- Every narration line must name the location or object it is showing. QA warns
+  when a line's vocabulary matches nothing in its scene.
 
 ## Character design rules
 

@@ -58,6 +58,7 @@ function boot() {
       }
     };
     window.__renderInfo = () => ({ duration: world.duration, webgl: world.webglInfo, frames: Math.round(world.duration * payload.fps) });
+    (window as unknown as { __diagnostics: () => unknown }).__diagnostics = () => world.diagnostics();
     // draw the first frame so the canvas is never blank when capture starts
     world.renderAt(0);
   } catch (err) {

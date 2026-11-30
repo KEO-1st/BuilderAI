@@ -8,7 +8,7 @@
 | UI | React + TypeScript + Vite | Minimal UI, fast iteration. |
 | 3D / animation | Three.js (WebGL2) | Procedural characters, real joints, real facial rig, real lighting, offline, free. |
 | Frame capture | puppeteer-core + installed Chrome headless | Deterministic: the page renders frame `t = i/30` on demand, then composites the WebGL canvas + caption overlay into a 2D canvas and returns `toDataURL`. ~50 ms/frame; CDP screenshots cost ~780 ms/frame and were rejected. No real-time recording, no dropped frames. |
-| Audio | Windows SAPI (System.Speech) → WAV | Fully offline, no API key. Optional local LLM/Piper hooks documented. |
+| Audio | Provider abstraction in `core/audio/providers.ts`: **Piper** (offline neural, default), Windows SAPI (fallback), user-uploaded WAV/MP3 (`manual`), optional ElevenLabs | Free and offline by default; cloud voice is opt-in and never required. ElevenLabs free tier is non-commercial with attribution — stated in the UI. |
 | SFX / music | Synthesised procedurally with ffmpeg filters | Free, licence-clean, deterministic. |
 | Assembly | FFmpeg | MP4 H.264 + AAC, 1080x1920, 30 fps. |
 | Validation | zod | Storyboard IR is validated before rendering; errors are actionable. |

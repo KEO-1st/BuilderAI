@@ -6,8 +6,9 @@ import { validateStoryboard } from './schema';
 import { conceptToStoryboard, generateConcepts, normalizeIdea, validateConceptList } from './story/engine';
 import { llmJson, probeLlm } from './story/llm';
 import { ConceptsPrompt, StoryboardPrompt } from './story/prompts';
-import { synthesizeLine, pickVoice, listVoices } from './audio/tts';
-import { readWav, toMono } from './audio/wav';
+import { listVoices } from './audio/tts';
+import { readWav, toMono, writeWav } from './audio/wav';
+import { SapiProvider, providerFor, type NarrationProviderId } from './audio/providers';
 import { mixAudio, NARRATION_LEAD, type MixResult } from './audio/mix';
 import { renderFrames } from './render/driver';
 import type { RenderPayload, RenderResult, SceneTiming } from './render/types';
@@ -47,6 +48,12 @@ export interface PipelineOptions {
   chromePath?: string;
   useLlm?: boolean;
   signal?: AbortSignal;
+  narrationProvider?: NarrationProviderId;
+  apiKey?: string;
+  /** speech rate multiplier applied to the provider request */
+  narrationRate?: number;
+  /** sceneId -> audio file the user supplied for that line */
+  manualFiles?: Record<string, string>;
 }
 
 const emit = (opts: PipelineOptions, stage: Stage, percent: number, message: string) =>
@@ -149,9 +156,17 @@ export async function renderStoryboard(
   const warnings: string[] = [];
 
   // --- narration -----------------------------------------------------
-  const voices = await listVoices();
-  const voice = pickVoice(voices, opts.voice);
-  if (!voice) warnings.push('No offline speech voice found; rendering with captions and music only.');
+  const requestedProvider = opts.narrationProvider ?? 'piper';
+  let provider = providerFor(requestedProvider, opts.dataDir);
+  let providerInfo = await provider.info();
+  if (!providerInfo.available) {
+    warnings.push(`${providerInfo.label} unavailable (${providerInfo.detail}); using Windows voices.`);
+    provider = new SapiProvider();
+    providerInfo = await provider.info();
+  }
+  const voice = opts.voice || providerInfo.voices[0]?.id;
+  if (!providerInfo.available) warnings.push('No narration voice available; rendering with captions and music only.');
+  const voiceLabel = `${providerInfo.id}:${voice ?? 'default'}`;
 
   const narrationDurations = new Map<string, number>();
   const narrationPaths = new Map<string, string>();
@@ -159,12 +174,25 @@ export async function renderStoryboard(
   for (let i = 0; i < scenes.length; i++) {
     const scene = scenes[i];
     emit(opts, 'narration', 5 + (i / scenes.length) * 45, `Narrating scene ${i + 1} of ${scenes.length}`);
-    if (!voice || !scene.narration.text.trim()) continue;
-    const hash = crypto.createHash('sha1').update(`${voice}|${scene.narration.text}`).digest('hex').slice(0, 12);
+    if (!providerInfo.available || !scene.narration.text.trim()) continue;
+    const manual = opts.manualFiles?.[scene.id];
+    const hash = crypto
+      .createHash('sha1')
+      .update(`${voiceLabel}|${opts.narrationRate ?? 1}|${manual ?? ''}|${scene.narration.text}`)
+      .digest('hex')
+      .slice(0, 12);
     const wav = path.join(audioDir, `${hash}.wav`);
     try {
       if (!fs.existsSync(wav)) {
-        const audio = await synthesizeLine(scene.narration.text, wav, { voice, rate: 0, volume: 100 });
+        const audio = await provider.speak({
+          text: scene.narration.text,
+          outWav: wav,
+          voice,
+          apiKey: opts.apiKey,
+          rate: opts.narrationRate,
+          manualFile: opts.manualFiles?.[scene.id],
+        });
+        fs.writeFileSync(wav, writeWav({ sampleRate: audio.sampleRate, channels: 1, samples: audio.samples }));
         narrationDurations.set(scene.id, audio.samples.length / audio.sampleRate);
       } else {
         const d = readWav(fs.readFileSync(wav));

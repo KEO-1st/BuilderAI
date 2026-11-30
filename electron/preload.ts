@@ -5,8 +5,18 @@ const api = {
   generateConcepts: (idea: string) => ipcRenderer.invoke('concepts:generate', idea),
   buildStoryboard: (idea: string, conceptId: string, concepts: unknown[]) =>
     ipcRenderer.invoke('storyboard:build', { idea, conceptId, concepts }),
-  render: (payload: { idea: string; conceptId: string; concepts: unknown[]; feedback?: string; seedBump?: number }) =>
-    ipcRenderer.invoke('project:render', payload),
+  render: (payload: {
+    idea: string;
+    conceptId: string;
+    concepts: unknown[];
+    storyboard?: unknown;
+    manualFiles?: Record<string, string>;
+    feedback?: string;
+    seedBump?: number;
+  }) => ipcRenderer.invoke('project:render', payload),
+  listNarrationProviders: () => ipcRenderer.invoke('narration:providers'),
+  previewNarration: (text: string, sceneId: string) => ipcRenderer.invoke('narration:preview', { text, sceneId }),
+  pickAudio: (sceneIds: string[]) => ipcRenderer.invoke('audio:pick', sceneIds),
   approve: (projectId: string) => ipcRenderer.invoke('project:approve', projectId),
   listProjects: () => ipcRenderer.invoke('projects:list'),
   getProject: (id: string) => ipcRenderer.invoke('project:get', id),

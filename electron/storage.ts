@@ -26,6 +26,11 @@ export interface ProjectRecord {
 
 export interface Settings {
   voice?: string;
+  narrationProvider: 'piper' | 'sapi' | 'manual' | 'elevenlabs';
+  elevenLabsKey?: string;
+  elevenLabsVoiceId?: string;
+  /** preferred speech rate, 1 = normal */
+  narrationRate?: number;
   resolution: '1080' | '720';
   useLlm: boolean;
   llmUrl: string;
@@ -33,6 +38,8 @@ export interface Settings {
 }
 
 export const DEFAULT_SETTINGS: Settings = {
+  narrationProvider: 'piper',
+  narrationRate: 1.1,
   resolution: '1080',
   useLlm: true,
   llmUrl: 'http://127.0.0.1:11434/v1',

@@ -51,6 +51,21 @@ async function main() {
     assert.ok(normalizeIdea('x'.repeat(200)).length <= 64);
   });
 
+  await test('one story stays in one location and keeps the subject in the script', () => {
+    const idea = 'the night shift cashier who found a message in the receipt roll';
+    const board = conceptToStoryboard(generateConcepts(idea)[0], idea);
+    assert.equal(new Set(board.scenes.map((s) => s.environment)).size, 1, 'scenes keep one environment');
+    const mentioning = board.scenes.filter((s) => /receipt|cashier/i.test(s.narration.text)).length;
+    assert.ok(mentioning >= 4, `narration keeps returning to the subject (got ${mentioning})`);
+  });
+
+  await test('a close-up is never cropped to one side of the frame', () => {
+    const board = conceptToStoryboard(generateConcepts('elevator panel at midnight')[0], 'elevator panel at midnight');
+    for (const s of board.scenes) {
+      if (s.camera.shot === 'closeup') assert.equal(s.camera.focusX, s.actors[0].x);
+    }
+  });
+
   console.log('Storyboard validation');
   const board = conceptToStoryboard(generateConcepts('ocean pressure')[0], 'ocean pressure');
   await test('generated board validates', () => {

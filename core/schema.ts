@@ -19,6 +19,8 @@ export const EnvironmentId = z.enum([
   'lab',
   'desert',
   'kitchen',
+  'elevator',
+  'store',
 ]);
 export type EnvironmentId = z.infer<typeof EnvironmentId>;
 
@@ -53,6 +55,8 @@ export const ActionId = z.enum([
   'sit',
   'fall',
   'lift',
+  'press',
+  'type',
 ]);
 export type ActionId = z.infer<typeof ActionId>;
 
@@ -111,6 +115,8 @@ export const CharacterSpec = z.object({
     eyeStyle: z.enum(['dot', 'round', 'oval']).default('round'),
     hasMoustache: z.boolean().default(false),
     hasBeard: z.boolean().default(false),
+    costume: z.enum(['casual', 'worker', 'conductor', 'scientist', 'cashier', 'astronaut', 'uniform']).default('casual'),
+    hat: z.enum(['none', 'cap', 'conductor', 'hardhat', 'beanie']).default('none'),
   }),
 });
 export type CharacterSpec = z.infer<typeof CharacterSpec>;
@@ -201,6 +207,8 @@ export const Scene = z.object({
   actions: z.array(ActionCue).default([]),
   expressions: z.array(ExpressionCue).default([]),
   props: z.array(PropSpec).default([]),
+  /** one sentence describing what the shot must communicate */
+  objective: z.string().default(''),
   narration: z.object({
     text: z.string(),
     /** speaking character, or narrator when omitted */

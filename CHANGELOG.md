@@ -1,5 +1,43 @@
 # CHANGELOG
 
+## [0.2.0] — session 2 (creative foundation)
+
+### Story
+- Rewrote all five narrative angles so every beat stays on the user's subject
+  (subject noun woven through the script) instead of drifting into generic
+  "manual / maintenance crew" filler. Beats now take a key-object noun.
+- Stories stay in one environment (the idea's topic decides the location) so a
+  short no longer teleports between lab, street and bedroom.
+- A second character only appears when the narration mentions another person.
+- Topic detection now scores by word specificity, so "cashier" beats "shift".
+
+### Character and face
+- Rebuilt the rig: lathe torso, layered costume (shirt + open vest with lapels
+  and buttons), hats, ears, fingers with grip, shoes, outline pass.
+- New 1024px face texture: larger sclera and pupils, lids, brows, teeth, lip
+  shapes, sweat, glasses, moustache.
+- Brighter character palettes so cast reads against dark sets.
+
+### Camera and environment
+- Shot distances retuned (medium 4.3 m, wide 5.4 m, close-up 2.6 m); close-ups
+  always centre the actor instead of cropping the head.
+- Long scenes use a second angle of the same shot size (never a random re-crop).
+- Elevator rebuilt with in-frame button panel (unlit texture), indicator, handrail.
+- Store gained a register screen and shelf detail; procedural textures for wood,
+  plaster, tile, fabric, signage, screens, posters.
+
+### Narration and app
+- Provider architecture: `piper` (offline neural, default), `sapi`, `manual`
+  upload, `elevenlabs` (key required, licence caveat in UI).
+- Settings: provider picker, voice picker, speech pace, ElevenLabs key/voice.
+- New script-review screen: edit every narration line, preview it with the
+  selected provider, or import one audio file per scene.
+- `narration:providers`, `narration:preview`, `audio:pick` IPC handlers.
+
+### QA
+- New checks: "Visuals match narration" (each line must name its location or
+  prop) and "Environment coherence" (≤3 distinct locations).
+
 ## [0.1.0] — session 1
 
 ### Foundation

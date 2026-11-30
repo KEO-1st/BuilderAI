@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, net, protocol, shell } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, net, protocol, shell } from 'electron';
 import path from 'node:path';
 import fs from 'node:fs';
 import { pathToFileURL } from 'node:url';
@@ -9,6 +9,7 @@ import { generateConceptsPipeline, buildStoryboard, renderStoryboard, generatePu
 import { ffmpegAvailable } from '../core/video/ffmpeg';
 import { findChrome } from '../core/render/driver';
 import { listVoices } from '../core/audio/tts';
+import { listProviders } from '../core/audio/providers';
 import { probeLlm } from '../core/story/llm';
 import { ProjectStore, type ProjectRecord } from './storage';
 
@@ -158,7 +159,18 @@ ipcMain.handle('storyboard:build', async (_e, payload: { idea: string; conceptId
 
 ipcMain.handle(
   'project:render',
-  async (_e, payload: { idea: string; conceptId: string; concepts: Concept[]; feedback?: string; seedBump?: number }) => {
+  async (
+    _e,
+    payload: {
+      idea: string;
+      conceptId: string;
+      concepts: Concept[];
+      storyboard?: Storyboard;
+      manualFiles?: Record<string, string>;
+      feedback?: string;
+      seedBump?: number;
+    },
+  ) => {
     const settings = store.getSettings();
     const concept = (payload.concepts || []).find((c) => c.id === payload.conceptId);
     if (!concept) throw new Error('Choose a concept first.');
@@ -184,16 +196,21 @@ ipcMain.handle(
       seed,
       width: settings.resolution === '720' ? 720 : 1080,
       height: settings.resolution === '720' ? 1280 : 1920,
-      voice: settings.voice,
+      voice: settings.voice || (settings.narrationProvider === 'elevenlabs' ? settings.elevenLabsVoiceId : undefined),
+      narrationProvider: settings.narrationProvider,
+      narrationRate: settings.narrationRate,
+      apiKey: settings.elevenLabsKey || process.env.ELEVENLABS_API_KEY,
+      manualFiles: payload.manualFiles,
       useLlm: settings.useLlm,
       onEvent: (event: PipelineEvent) => sendEvent({ ...event, projectId: id }),
     };
 
     try {
-      const storyboard: Storyboard = conceptToStoryboard(concept, payload.idea, { seed });
+      // an approved, user-edited storyboard wins over regenerating from the concept
+      const storyboard: Storyboard = payload.storyboard ?? conceptToStoryboard(concept, payload.idea, { seed });
       record.storyboard = storyboard;
       store.save(record);
-      sendEvent({ projectId: id, stage: 'script', percent: 100, message: 'Storyboard ready' });
+      sendEvent({ projectId: id, stage: 'script', percent: 100, message: 'Script approved' });
 
       const output = await renderStoryboard(payload.idea, storyboard, opts);
       const publishing = await generatePublishing(payload.idea, concept, output, opts);
@@ -236,6 +253,57 @@ ipcMain.handle('project:cancel', () => {
   cancelRequested = true;
   return true;
 });
+ipcMain.handle('narration:providers', async () => {
+  const s = store.getSettings();
+  const providers = await listProviders(app.getPath('userData'));
+  return {
+    providers: providers.map((p) =>
+      p.id === 'elevenlabs'
+        ? { ...p, available: p.available && Boolean(s.elevenLabsKey || process.env.ELEVENLABS_API_KEY) }
+        : p,
+    ),
+    selected: s.narrationProvider,
+  };
+});
+
+ipcMain.handle('audio:pick', async (_e, sceneIds: string[]) => {
+  const res = await dialog.showOpenDialog({
+    title: 'Choose narration audio',
+    properties: ['openFile', 'multiSelections'],
+    filters: [{ name: 'Audio', extensions: ['wav', 'mp3', 'm4a', 'flac', 'ogg'] }],
+  });
+  if (res.canceled) return {};
+  const files: Record<string, string> = {};
+  res.filePaths.slice(0, sceneIds.length).forEach((file, i) => {
+    files[sceneIds[i]] = file;
+  });
+  return files;
+});
+
+ipcMain.handle('narration:preview', async (_e, payload: { text: string; sceneId: string }) => {
+  const s = store.getSettings();
+  const { providerFor } = await import('../core/audio/providers');
+  const dir = path.join(store.projectsDir, '_preview');
+  fs.mkdirSync(dir, { recursive: true });
+  const name = `${payload.sceneId}-${Date.now().toString(36)}.wav`;
+  const out = path.join(dir, name);
+  const provider = providerFor(s.narrationProvider, app.getPath('userData'));
+  const info = await provider.info();
+  if (!info.available) throw new Error(`${info.label} unavailable: ${info.detail}`);
+  try {
+    await provider.speak({
+      text: payload.text,
+      outWav: out,
+      voice: s.voice || info.voices[0]?.id,
+      apiKey: s.elevenLabsKey || process.env.ELEVENLABS_API_KEY,
+      rate: s.narrationRate,
+    });
+    return { path: out, url: `bai://media/_preview/${name}` };
+  } catch (err) {
+    throw new Error(`Narration preview failed: ${err instanceof Error ? err.message : String(err)}`);
+  }
+});
+
 ipcMain.handle('settings:get', () => store.getSettings());
 ipcMain.handle('settings:set', (_e, patch: Record<string, unknown>) => {
   const next = store.setSettings(patch);
