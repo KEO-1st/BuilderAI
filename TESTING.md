@@ -3,27 +3,43 @@
 ## Commands
 
 ```bash
-npm run typecheck                  # full TypeScript check
-npm test                           # unit tests (storyboard, story engine, QA math)
-node scripts/render-cli.mjs "idea" out.mp4   # full headless render, writes report
+npm run typecheck                              # full TypeScript check
+npm test                                       # unit tests
+node scripts/render-cli.mjs "idea" --out media/check          # full pipeline, 1080x1920
+node scripts/render-cli.mjs "idea" --width 540 --height 960 --out media/fast
+node scripts/render-cli.mjs "idea" --stills 1,4,8 --out media/stills
+npx electron . --smoke                         # launches the real desktop window and saves a UI capture
 ```
 
-## What is covered
+## Unit tests (`tests/run.ts`, 12 tests)
 
-- Storyboard validation accepts a generated board and rejects broken references.
-- Concept generation returns five distinct concepts for any idea, each with a
-  hook of at most a few words and 8 beats.
-- Storyboard staging references only known characters; every scene has narration.
-- Timeline retiming maths (narration duration fitting, caption word timing).
-- QA threshold logic on synthetic signals (black frames, static motion, silence).
+- Five distinct, deterministic concepts per idea; eight beats each.
+- Same idea produces the same concept set; different ideas produce different scripts.
+- Idea normalization (whitespace, leading article, length cap).
+- Generated storyboard passes zod + semantic validation.
+- Validation rejects unknown character references and duplicate scene ids.
+- Every scene has characters, actions, expressions and a camera move (no static staging).
+- Planned runtime sits inside the Shorts window.
+- Every action pose moves the rig; walk has asymmetric legs; run leans more than walk.
+- Caption word cues tile the cue span without gaps or overlaps.
+- WAV write/read round-trip; RMS envelope reflects audible speech.
 
-## Results
+## Integration checks actually run
 
 | Date | Check | Result |
 |------|-------|--------|
-| session 1 | `npm run typecheck` | pending first full pass |
-| session 1 | `npm test` | pending first full pass |
+| session 1 | `npm run typecheck` | pass (0 errors) |
+| session 1 | `npm test` | 12/12 pass |
+| session 1 | 540x960 full render, 50.8 s | pass, 12/12 automatic QA checks, 7.6 MB MP4 |
+| session 1 | 1080x1920 full render | see PROJECT_STATE for the recorded result |
+| session 1 | `npx electron . --smoke` | pass — real Electron window captured |
 
-## Known failures
+## Known gaps
 
-None recorded yet.
+- No automated UI-flow test (clicking through the app) yet; the UI is verified by
+  launching the app and capturing the window, and the pipeline behind it is
+  verified headlessly.
+- QA inspects sampled frames and audio streams; it does not semantically
+  understand the video.
+- No test yet exercises the optional local-LLM path (no local model installed on
+  this PC).

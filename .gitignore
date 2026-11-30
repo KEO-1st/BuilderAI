@@ -10,6 +10,10 @@ node_modules/
 dist/
 dist-electron/
 dist-render/
+dist-ui/
+dist-cli/
+dist-tests/
+ui-smoke.png
 build/
 release/
 out/

@@ -46,9 +46,19 @@ editor.
 - Head:body ratio roughly 1:3.
 - Heads vary: round, oval, boxy, heart. Hair: tuft, bun, crop, spiky, bob.
 - Eye styles: dot, round, oval. Optional glasses, cap, headphones, badge.
+- Ears, a nose line, belt, buckle, chest pocket and placket are always present
+  so a character never reads as a blank sphere on tubes.
 - Skin tones, outfits and accents drawn from a curated original palette per
   character; never default to a blank white head.
 - Silhouette must read at 200 px wide.
+
+## Current art level (honest)
+
+The engine is a procedural toon-3D system, not hand-modelled character art. It
+reads as expressive, animated and deliberately stylised, but it is blockier and
+less detailed than the reference videos. The direction is to keep improving the
+same rig (better hands, shoulders, clothing shapes, more set dressing) rather
+than replacing it with rigid cut-outs.
 
 ## Forbidden
 

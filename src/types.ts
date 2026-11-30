@@ -1,0 +1,46 @@
+import type { Concept, Storyboard } from '../core/schema';
+import type { ProjectRecord, Settings } from '../electron/storage';
+import type { QaReport } from '../core/qa/review';
+import type { PublishingAssets } from '../core/publish/assets';
+
+export type { Concept, Storyboard, ProjectRecord, Settings, QaReport, PublishingAssets };
+
+export interface AppInfo {
+  version: string;
+  dataDir: string;
+  projects: number;
+  ffmpeg: { ok: boolean; version?: string; detail: string };
+  voices: Array<{ name: string; culture: string }>;
+  llm: { available: boolean; model?: string; detail: string };
+  chrome: string;
+  chromeOk: boolean;
+  settings: Settings;
+}
+
+export interface PipelineEvent {
+  projectId: string;
+  stage: string;
+  percent: number;
+  message: string;
+}
+
+declare global {
+  interface Window {
+    builderai: {
+      getInfo(): Promise<AppInfo>;
+      generateConcepts(idea: string): Promise<{ concepts: Concept[]; provider: string; detail: string }>;
+      buildStoryboard(idea: string, conceptId: string, concepts: Concept[]): Promise<{ storyboard: Storyboard; provider: string; issues: string[] }>;
+      render(payload: { idea: string; conceptId: string; concepts: Concept[]; feedback?: string; seedBump?: number }): Promise<ProjectRecord>;
+      approve(projectId: string): Promise<ProjectRecord>;
+      listProjects(): Promise<ProjectRecord[]>;
+      getProject(id: string): Promise<ProjectRecord | null>;
+      deleteProject(id: string): Promise<boolean>;
+      getSettings(): Promise<Settings>;
+      saveSettings(patch: Partial<Settings>): Promise<Settings>;
+      openPath(target: string): Promise<boolean>;
+      showInFolder(target: string): Promise<boolean>;
+      cancelRender(): Promise<boolean>;
+      onPipelineEvent(cb: (event: PipelineEvent) => void): () => void;
+    };
+  }
+}

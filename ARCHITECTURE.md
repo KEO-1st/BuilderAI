@@ -7,16 +7,19 @@
 | Desktop shell | **Electron** | Tauri was the preferred option but this PC has no Rust toolchain and no MSVC build tools; adding both only to compile the shell is a large, fragile step for a zero-budget product. Electron ships a Chromium runtime we also reuse for offline frame rendering. Documented trade-off: larger installer (~150 MB). |
 | UI | React + TypeScript + Vite | Minimal UI, fast iteration. |
 | 3D / animation | Three.js (WebGL2) | Procedural characters, real joints, real facial rig, real lighting, offline, free. |
-| Frame capture | puppeteer-core + installed Chrome headless | Deterministic: the page renders frame `t = i/30` on demand, we screenshot it. No real-time recording, no dropped frames. |
+| Frame capture | puppeteer-core + installed Chrome headless | Deterministic: the page renders frame `t = i/30` on demand, then composites the WebGL canvas + caption overlay into a 2D canvas and returns `toDataURL`. ~50 ms/frame; CDP screenshots cost ~780 ms/frame and were rejected. No real-time recording, no dropped frames. |
 | Audio | Windows SAPI (System.Speech) → WAV | Fully offline, no API key. Optional local LLM/Piper hooks documented. |
 | SFX / music | Synthesised procedurally with ffmpeg filters | Free, licence-clean, deterministic. |
 | Assembly | FFmpeg | MP4 H.264 + AAC, 1080x1920, 30 fps. |
 | Validation | zod | Storyboard IR is validated before rendering; errors are actionable. |
 
-Renderer resolution is configurable (default 1080x1920). On the 6 GB RTX 3060
-machine the headless Chrome GPU path is used; if WebGL falls back to software,
-the pipeline drops internal render resolution to 720x1280 and upscales with
-Lanczos, and records that in the render report.
+Renderer resolution is configurable (default 1080x1920). The actual machine has
+integrated **AMD Radeon** graphics (not the RTX 3060 in the brief); headless
+Chrome uses it through ANGLE/D3D11 and the renderer string is recorded in the
+render log. Measured: ~50 ms per 1080x1920 frame end to end (draw + JPEG encode +
+disk write), i.e. roughly 80 s for a 50 s Short, plus ~10 s encode and review.
+Settings offers 720x1280 for slower machines; the pipeline still outputs whatever
+resolution is configured (no silent upscale).
 
 ## Data flow
 
@@ -65,6 +68,18 @@ tests/                 node:assert tests compiled by esbuild
   `renders/<id>/frames`, `renders/<id>/*.mp4`.
 - Nothing generated is written inside the repository; all of it is gitignored.
 - The repository holds only source, docs, tests and configuration.
+
+## Electron process boundaries
+
+- **Main** (`electron/main.ts`): window, IPC handlers, project store, media
+  protocol (`bai://media/<project>/<file>`), pipeline orchestration, progress
+  events over `pipeline:event`.
+- **Preload** (`electron/preload.ts`): narrow, typed `contextBridge` API. No Node
+  access in the renderer.
+- **Renderer** (React): UI only; never touches the filesystem or child processes.
+- **Headless Chrome** (separate process, launched by the pipeline): runs only the
+  bundled animation engine from `dist-render/renderer.js` and never loads remote
+  content.
 
 ## Deliberate limits (honest)
 

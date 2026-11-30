@@ -1,0 +1,28 @@
+import { contextBridge, ipcRenderer } from 'electron';
+
+const api = {
+  getInfo: () => ipcRenderer.invoke('app:info'),
+  generateConcepts: (idea: string) => ipcRenderer.invoke('concepts:generate', idea),
+  buildStoryboard: (idea: string, conceptId: string, concepts: unknown[]) =>
+    ipcRenderer.invoke('storyboard:build', { idea, conceptId, concepts }),
+  render: (payload: { idea: string; conceptId: string; concepts: unknown[]; feedback?: string; seedBump?: number }) =>
+    ipcRenderer.invoke('project:render', payload),
+  approve: (projectId: string) => ipcRenderer.invoke('project:approve', projectId),
+  listProjects: () => ipcRenderer.invoke('projects:list'),
+  getProject: (id: string) => ipcRenderer.invoke('project:get', id),
+  deleteProject: (id: string) => ipcRenderer.invoke('project:delete', id),
+  getSettings: () => ipcRenderer.invoke('settings:get'),
+  saveSettings: (patch: unknown) => ipcRenderer.invoke('settings:set', patch),
+  openPath: (target: string) => ipcRenderer.invoke('shell:open', target),
+  showInFolder: (target: string) => ipcRenderer.invoke('shell:reveal', target),
+  cancelRender: () => ipcRenderer.invoke('project:cancel'),
+  onPipelineEvent: (cb: (event: unknown) => void) => {
+    const listener = (_e: unknown, data: unknown) => cb(data);
+    ipcRenderer.on('pipeline:event', listener);
+    return () => ipcRenderer.removeListener('pipeline:event', listener);
+  },
+};
+
+contextBridge.exposeInMainWorld('builderai', api);
+
+export type BuilderApi = typeof api;

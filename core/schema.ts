@@ -195,8 +195,8 @@ export const Scene = z.object({
   timeOfDay: TimeOfDay.default('day'),
   /** environment variation seed for prop/decoration layout */
   variation: z.number().int().default(0),
-  lighting: LightingCue.default({}),
-  camera: CameraCue.default({}),
+  lighting: LightingCue.prefault({}),
+  camera: CameraCue.prefault({}),
   actors: z.array(ActorPlacement).min(0).max(4).default([]),
   actions: z.array(ActionCue).default([]),
   expressions: z.array(ExpressionCue).default([]),
@@ -240,7 +240,7 @@ export const Storyboard = z.object({
   }),
   characters: z.array(CharacterSpec).min(1),
   scenes: z.array(Scene).min(1),
-  captions: CaptionStyle.default({}),
+  captions: CaptionStyle.prefault({}),
 });
 export type Storyboard = z.infer<typeof Storyboard>;
 
