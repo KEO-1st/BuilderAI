@@ -1,0 +1,59 @@
+# BuilderAI — repository hygiene
+# Reference videos are deliberately never committed.
+Refs/
+refs/
+
+# Dependencies
+node_modules/
+
+# Build output
+dist/
+dist-electron/
+dist-render/
+build/
+release/
+out/
+
+# Generated media and render artifacts (large, machine-local)
+media/
+output/
+projects/
+renders/
+exports/
+*.mp4
+*.mov
+*.webm
+*.mkv
+*.wav
+*.mp3
+*.m4a
+*.aac
+frames/
+frames-*/
+contact-sheet*.jpg
+contact-sheet*.png
+
+# Local user/project state (machine-local; canonical state lives in MD docs)
+.local/
+*.local.json
+.env
+.env.*
+!.env.example
+
+# Secrets / credentials
+*.pem
+*.key
+secrets.json
+credentials.json
+
+# Logs and caches
+*.log
+npm-debug.log*
+.cache/
+.vite/
+tsconfig.tsbuildinfo
+
+# OS noise
+Thumbs.db
+Desktop.ini
+.DS_Store

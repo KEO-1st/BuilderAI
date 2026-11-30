@@ -1,0 +1,77 @@
+# ARCHITECTURE
+
+## Stack decision
+
+| Need | Choice | Why |
+|------|--------|-----|
+| Desktop shell | **Electron** | Tauri was the preferred option but this PC has no Rust toolchain and no MSVC build tools; adding both only to compile the shell is a large, fragile step for a zero-budget product. Electron ships a Chromium runtime we also reuse for offline frame rendering. Documented trade-off: larger installer (~150 MB). |
+| UI | React + TypeScript + Vite | Minimal UI, fast iteration. |
+| 3D / animation | Three.js (WebGL2) | Procedural characters, real joints, real facial rig, real lighting, offline, free. |
+| Frame capture | puppeteer-core + installed Chrome headless | Deterministic: the page renders frame `t = i/30` on demand, we screenshot it. No real-time recording, no dropped frames. |
+| Audio | Windows SAPI (System.Speech) → WAV | Fully offline, no API key. Optional local LLM/Piper hooks documented. |
+| SFX / music | Synthesised procedurally with ffmpeg filters | Free, licence-clean, deterministic. |
+| Assembly | FFmpeg | MP4 H.264 + AAC, 1080x1920, 30 fps. |
+| Validation | zod | Storyboard IR is validated before rendering; errors are actionable. |
+
+Renderer resolution is configurable (default 1080x1920). On the 6 GB RTX 3060
+machine the headless Chrome GPU path is used; if WebGL falls back to software,
+the pipeline drops internal render resolution to 720x1280 and upscales with
+Lanczos, and records that in the render report.
+
+## Data flow
+
+```
+User idea
+  → story/engine.ts  (or optional local LLM via story/llm.ts)
+  → Concept[5]  ──user picks one──►  conceptToStoryboard()
+  → Storyboard IR (zod validated, semantic checks)
+  → audio/tts.ts: one WAV per scene line, measured durations
+  → retime: scene.duration = measured narration + breathing room
+  → captions: word cues distributed across measured speech
+  → driver.ts: headless Chrome opens render/index.html with the storyboard
+       renderer.ts builds the world, then for each frame i:
+         window.renderFrame(i/30) → WebGL draw + caption overlay
+         page.screenshot() → PNG
+  → video/ffmpeg.ts: PNG sequence + mixed WAV → MP4
+  → qa/review.ts: sample frames, contact sheet, black-frame/motion/audio checks
+  → pipeline corrections (max 2 passes)
+  → UI preview → Approve / Regenerate
+  → publish/assets.ts: 3 titles, 3 thumbnails, description, tags
+```
+
+## Repository layout
+
+```
+core/
+  schema.ts            storyboard IR + validation
+  story/engine.ts      five concepts, staging, storyboard build
+  story/llm.ts         optional OpenAI-compatible local model bridge
+  anim/                character rig, face rig, poses, world, camera
+  render/              headless-Chrome frame driver
+  audio/               TTS, SFX/music synthesis, mix
+  video/               ffmpeg assembly
+  qa/                  automated review
+  pipeline.ts          orchestration + progress events
+electron/              main process, preload, IPC, project storage
+render/                browser entry point for the animation engine
+src/                   React UI
+scripts/               build + CLI helpers
+tests/                 node:assert tests compiled by esbuild
+```
+
+## Storage
+
+- App data: `%APPDATA%/BuilderAI/` — `settings.json`, `projects/<id>/`,
+  `renders/<id>/frames`, `renders/<id>/*.mp4`.
+- Nothing generated is written inside the repository; all of it is gitignored.
+- The repository holds only source, docs, tests and configuration.
+
+## Deliberate limits (honest)
+
+- Narration uses installed Windows SAPI voices (David/Zira). Natural-sounding
+  neural TTS is a future option; a hook exists for any OpenAI-compatible local
+  TTS endpoint, but none is bundled.
+- The "AI" creative layer is a deterministic local story engine unless the user
+  runs a local LLM. No paid cloud model is required or assumed.
+- Automatic visual review is frame-based (contact sheet + pixel statistics),
+  not full video understanding. It is described as such in the UI.

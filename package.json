@@ -1,0 +1,36 @@
+{
+  "name": "builderai",
+  "version": "0.1.0",
+  "private": true,
+  "description": "BuilderAI — local-first AI animated video production desktop app",
+  "main": "dist-electron/main.js",
+  "scripts": {
+    "build:main": "node scripts/build-main.mjs",
+    "build:render": "node scripts/build-render.mjs",
+    "build:ui": "vite build",
+    "build": "npm run build:ui && npm run build:main && npm run build:render",
+    "start": "npm run build && electron .",
+    "dev": "node scripts/dev.mjs",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "node scripts/run-tests.mjs",
+    "render:cli": "node scripts/render-cli.mjs"
+  },
+  "dependencies": {
+    "three": "^0.187.0",
+    "zod": "^4.1.12"
+  },
+  "devDependencies": {
+    "@types/node": "^24.7.0",
+    "@types/react": "^19.2.2",
+    "@types/react-dom": "^19.2.1",
+    "@types/three": "^0.187.0",
+    "@vitejs/plugin-react": "^5.0.4",
+    "electron": "^45.5.0",
+    "esbuild": "^0.28.2",
+    "puppeteer-core": "^25.19.0",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0",
+    "typescript": "^5.9.3",
+    "vite": "^8.4.0"
+  }
+}
