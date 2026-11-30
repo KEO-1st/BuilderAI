@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import type { Scene } from '../schema';
 import type { RenderPayload, SceneTiming } from '../render/types';
 import { createCharacter, type RiggedCharacter } from './character';
+import { CardCharacter, CARD_ACTIONS, CARD_EXPRESSIONS, type CardAction } from './card/rig';
+import { registerCharacter } from './card/fromspec';
 import { createEnvironment, createProp } from './environments';
 import { cameraPose, gazeToward } from './camera';
 import { actionPose, blendPose, emptyPose, blinkAt, type Pose } from './poses';
@@ -15,10 +17,45 @@ interface Stage {
   timing: SceneTiming;
   scene3d: THREE.Scene;
   env: THREE.Group;
-  characters: Map<string, RiggedCharacter>;
+  characters: Map<string, StageRig>;
   words: WordCue[];
   lights: { key: THREE.DirectionalLight; rim: THREE.DirectionalLight; hemi: THREE.HemisphereLight; fill: THREE.PointLight };
   setScale: number;
+}
+
+type StageRig = RiggedCharacter | CardCharacter;
+const isCard = (rig: StageRig): rig is CardCharacter => rig instanceof CardCharacter;
+
+/** Where an actor stands at scene time `t`. Walk cues move them across the set
+ *  instead of looping in place; the travelled distance drives the step phase. */
+function actorTransform(scene: Scene, characterId: string, t: number) {
+  const placement = scene.actors.find((a) => a.characterId === characterId)!;
+  const dirX = Math.cos(placement.facing);
+  const dirZ = Math.sin(placement.facing);
+  let dist = 0;
+  let speed = 0;
+  const cues = scene.actions.filter((c) => c.characterId === characterId).sort((a, b) => a.start - b.start);
+  for (const cue of cues) {
+    if (cue.action !== 'walk' && cue.action !== 'run') continue;
+    const s = Math.min(Math.max(t - cue.start, 0), cue.duration);
+    const v = cue.action === 'run' ? 1.55 : 0.72;
+    if (s > 0) { dist += v * s; }
+    if (t >= cue.start && t <= cue.start + cue.duration) speed = v;
+  }
+  // ease the first/last 0.35 s so they do not slide out of frame
+  const active = cues.find((c) => (c.action === 'walk' || c.action === 'run') && t >= c.start && t <= c.start + c.duration);
+  if (active) {
+    const local = t - active.start;
+    const ramp = Math.min(1, local / 0.35) * Math.min(1, (active.duration - local) / 0.35);
+    speed *= Math.max(0, ramp);
+  }
+  dist = Math.min(2.6, dist);
+  return {
+    placement,
+    x: Math.max(-3.1, Math.min(3.1, placement.x + dirX * dist)),
+    z: Math.max(-2.8, Math.min(2.8, placement.z + dirZ * dist)),
+    velocity: new THREE.Vector3(dirX * speed, 0, dirZ * speed),
+  };
 }
 
 export class World {
@@ -106,16 +143,26 @@ export class World {
     fill.position.set(0, 2.2, 2.4);
     scene3d.add(fill);
 
-    const characters = new Map<string, RiggedCharacter>();
+    const characters = new Map<string, StageRig>();
+    const cardStyle = (this.payload.options?.characterStyle ?? 'card') === 'card';
     for (const spec of this.payload.storyboard.characters) {
       if (!scene.actors.some((a) => a.characterId === spec.id)) continue;
-      const rig = createCharacter(spec);
       const placement = scene.actors.find((a) => a.characterId === spec.id)!;
-      rig.root.position.set(placement.x, 0, placement.z);
-      rig.root.rotation.y = placement.facing;
-      rig.root.scale.setScalar(placement.scale);
-      scene3d.add(rig.root);
-      characters.set(spec.id, rig);
+      if (cardStyle) {
+        const who = registerCharacter(spec);
+        const rig = new CardCharacter(spec, who, {});
+        const tr = actorTransform(scene, spec.id, 0);
+        rig.root.position.set(tr.x, 0, tr.z);
+        scene3d.add(rig.root);
+        characters.set(spec.id, rig);
+      } else {
+        const rig = createCharacter(spec);
+        rig.root.position.set(placement.x, 0, placement.z);
+        rig.root.rotation.y = placement.facing;
+        rig.root.scale.setScalar(placement.scale);
+        scene3d.add(rig.root);
+        characters.set(spec.id, rig);
+      }
     }
 
     for (const prop of scene.props) {
@@ -283,6 +330,38 @@ export class World {
     const envValue = stage.timing.envelope[clamp(frameIdx, 0, framesPerScene - 1)] ?? 0;
 
     for (const [id, rig] of stage.characters) {
+      const talking = id === 'lead' ? clamp(envValue * 1.6, 0, 1) : 0;
+      if (isCard(rig)) {
+        const tr = actorTransform(stage.scene, id, local);
+        rig.root.position.set(tr.x, 0, tr.z);
+        const cue = stage.scene.actions
+          .filter((c) => c.characterId === id && local >= c.start && local <= c.start + c.duration)
+          .sort((a, b) => b.start - a.start)[0];
+        const prev = cue
+          ? stage.scene.actions.filter((c) => c.characterId === id && c.start + c.duration <= cue.start).sort((a, b) => b.start - a.start)[0]
+          : undefined;
+        const action = (CARD_ACTIONS[cue?.action ?? 'idle'] ?? 'idle') as CardAction;
+        const prevAction = prev ? ((CARD_ACTIONS[prev.action] ?? 'idle') as CardAction) : undefined;
+        const exprCue = stage.scene.expressions
+          .filter((c) => c.characterId === id && local >= c.start && local <= c.start + c.duration)
+          .sort((a, b) => b.start - a.start)[0];
+        const expr = CARD_EXPRESSIONS[exprCue?.expression ?? 'neutral'] ?? 'neutral';
+        const actionT = cue ? local - cue.start : local;
+        rig.update({
+          t: local,
+          actionT,
+          action,
+          expr,
+          talking,
+          velocity: tr.velocity,
+          cameraPosition: this.camera.position,
+          gaze: this.camera.position,
+          blend: cue ? clamp(actionT / 0.3, 0, 1) : 1,
+          prevAction,
+          sit: false,
+        });
+        continue;
+      }
       const p = this.poseFor(stage, id, local);
       rig.applyPose(p);
       const f = this.faceFor(stage, id, local);
@@ -291,7 +370,6 @@ export class World {
       rig.head.getWorldPosition(headWorld);
       const gaze = gazeToward(this.camera.position, headWorld, placement.facing);
       const blink = blinkAt(local + (id === 'lead' ? 0 : 1.7), id === 'lead' ? 2 : 9);
-      const talking = id === 'lead' ? clamp(envValue * 1.6, 0, 1) : 0;
       const mouthFlutter = talking > 0.02 ? 0.06 * Math.sin(local * 27) : 0;
       rig.updateFace({ ...f, pupilX: gaze.x * 0.75, pupilY: gaze.y * 0.5 }, blink, clamp(talking + mouthFlutter, 0, 1), gaze.x, gaze.y);
     }

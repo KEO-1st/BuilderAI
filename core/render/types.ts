@@ -18,7 +18,7 @@ export interface RenderPayload {
   fps: number;
   seed: number;
   /** QA correction knobs (e.g. exposure lift after a dark render) */
-  options?: { exposure?: number; transitions?: boolean };
+  options?: { exposure?: number; transitions?: boolean; characterStyle?: 'card' | 'primitive' };
 }
 
 export interface RenderResult {

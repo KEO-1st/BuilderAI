@@ -9,10 +9,10 @@ export interface CameraPose {
 }
 
 const SHOT_DIST: Record<string, number> = {
-  wide: 5.4,
-  medium: 4.3,
-  closeup: 2.6,
-  'extreme-closeup': 1.9,
+  wide: 6.6,
+  medium: 5.2,
+  closeup: 3.4,
+  'extreme-closeup': 2.4,
 };
 
 /**
