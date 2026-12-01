@@ -55,3 +55,18 @@ npx electron . --smoke                         # launches the real desktop windo
   understand the video.
 - No test yet exercises the optional local-LLM path (no local model installed on
   this PC).
+
+## Session 3 verification
+
+| Check | Command | Result |
+| --- | --- | --- |
+| Types | `npx tsc --noEmit` | clean |
+| Unit tests | `npm test` | 15/15 |
+| AI plumbing | `tools/tryai.ts` against local Ollama | `script source: ai qwen2.5:7b` |
+| Vision QA | `tools/tryvision.ts` with `BUILDERAI_VISION_MODEL=qwen2.5vl:7b` | `pass`, 27 s |
+| Full AI render | `render-cli --ai` (720x1280) | 31.3 s MP4, 15/16 QA |
+| Packaged app | `release/win-unpacked/BuilderAI.exe --smoke` | `SMOKE_OK` |
+| Installer | `npx electron-builder --win` | `release/BuilderAI-Setup-0.1.0.exe` (127 MB) |
+
+Not verified: installed-from-installer launch (only the unpacked build was run),
+AI quality with a hosted model, and a UI click-through beyond the smoke capture.

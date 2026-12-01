@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { generateConcepts, conceptToStoryboard, normalizeIdea } from '../core/story/engine';
+import { alignScript } from '../core/audio/align';
 import { validateStoryboard, type Storyboard } from '../core/schema';
 import { wordsForCue } from '../core/anim/captions';
 import { actionPose } from '../core/anim/poses';
@@ -64,6 +65,28 @@ async function main() {
     for (const s of board.scenes) {
       if (s.camera.shot === 'closeup') assert.equal(s.camera.focusX, s.actors[0].x);
     }
+  });
+
+  await test('words align to real speech, not to silence', () => {
+    const rate = 16000;
+    const total = 2.4;
+    const samples = new Float32Array(Math.round(rate * total));
+    // two voiced bursts with a pause between them, like a real sentence
+    const burst = (from: number, to: number) => {
+      for (let i = Math.round(from * rate); i < Math.round(to * rate); i++) {
+        samples[i] = 0.35 * Math.sin((2 * Math.PI * 180 * i) / rate) * (0.7 + 0.3 * Math.sin(i * 0.01));
+      }
+    };
+    burst(0.3, 1.0); burst(1.35, 2.05);
+    const line = 'the register printed a message in the receipt roll';
+    const aligned = alignScript(line, samples, rate);
+    assert.equal(aligned.words.length, line.split(' ').length);
+    assert.ok(aligned.words[0].start >= 0.25, 'first word starts with the first burst');
+    assert.ok(aligned.words[aligned.words.length - 1].end <= 2.2, 'last word ends with the last burst');
+    const inGap = aligned.words.filter((w) => w.start > 1.02 && w.end < 1.33);
+    assert.ok(inGap.length <= 1, 'words do not pile up in the pause');
+    const cue = wordsForCue({ text: line, start: 0.2, end: 2.2, words: aligned.words });
+    assert.equal(cue, aligned.words);
   });
 
   console.log('Storyboard validation');

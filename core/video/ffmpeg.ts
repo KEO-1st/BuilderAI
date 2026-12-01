@@ -283,3 +283,16 @@ export async function sceneChangeCount(video: string, threshold = 0.32): Promise
 }
 
 export { findBin as findFfmpegBin };
+
+/** One JPEG frame at a timestamp, for the vision reviewer. */
+export async function frameAt(video: string, at: number, outPath: string, width = 540): Promise<Buffer> {
+  const ffmpeg = await findBin('ffmpeg');
+  const out = outPath.split(String.fromCharCode(92)).join('/');
+  const res = await run(ffmpeg, [
+    '-y', '-hide_banner', '-loglevel', 'error',
+    '-ss', at.toFixed(2), '-i', video, '-frames:v', '1',
+    '-vf', `scale=${width}:-2`, '-q:v', '4', out,
+  ]);
+  if (res.code !== 0) throw new Error(`Frame grab failed: ${res.stderr.slice(-400)}`);
+  return fs.readFileSync(outPath);
+}

@@ -13,9 +13,11 @@
     "dev": "node scripts/dev.mjs",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "node scripts/run-tests.mjs",
-    "render:cli": "node scripts/render-cli.mjs"
+    "render:cli": "node scripts/render-cli.mjs",
+    "dist": "npm run build && electron-builder --win"
   },
   "dependencies": {
+    "puppeteer-core": "^25.19.0",
     "three": "^0.187.0",
     "zod": "^4.1.12"
   },
@@ -26,8 +28,8 @@
     "@types/three": "^0.187.0",
     "@vitejs/plugin-react": "^5.0.4",
     "electron": "^45.5.0",
+    "electron-builder": "^26.18.0",
     "esbuild": "^0.28.2",
-    "puppeteer-core": "^25.19.0",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
     "typescript": "^5.9.3",

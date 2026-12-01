@@ -1,5 +1,13 @@
 # ARCHITECTURE
 
+## AI layer (session 3)
+
+`core/story/llm.ts` resolves provider presets/env, probes the endpoint and calls
+chat completions. `core/story/writer.ts` turns an idea + concept into a narration
+script and then a validated shot plan; `core/audio/align.ts` aligns that script to
+the recorded audio for caption timing. `core/qa/vision.ts` sends sampled frames
+to a vision model and folds its findings into the QA report.
+
 ## Stack decision
 
 | Need | Choice | Why |

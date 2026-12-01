@@ -14,7 +14,8 @@ dist-ui/
 dist-cli/
 dist-tests/
 ui-smoke.png
-build/
+build/*
+!build/icon.png
 release/
 out/
 

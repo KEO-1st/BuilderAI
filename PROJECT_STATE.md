@@ -1,6 +1,6 @@
 # PROJECT_STATE
 
-Last updated: session 2 (creative quality overhaul).
+Last updated: session 3 (AI-first overhaul + packaged app).
 
 ## Product status
 
@@ -19,6 +19,28 @@ script approval screen with per-line preview and manual audio import, and the
 Settings panel exposes provider, voice, pace and an optional ElevenLabs key.
 Latest full render: 56.9 s, 13/14 QA checks passing (one warning: three lines
 never name their location or prop).
+
+## Session 3 additions
+
+- AI-first story/script layer (`core/story/llm.ts`, `core/story/writer.ts`):
+  provider presets, connection test, JSON repair, and an honest
+  `source: 'ai' | 'built-in'` label everywhere. Verified against a real local
+  Ollama (`qwen2.5:7b`): concepts, script and shot plan all came back as AI
+  output (`script source: ai qwen2.5:7b`).
+- Script-first flow in the app and in `scripts/render-cli.mjs --ai`:
+  idea → 5 concepts → narration script → user approval/edits → shot plan.
+- Reference cut-out character engine vendored from PremKit (MIT) and ported to
+  vanilla Three.js (`core/anim/card/*`), used as the default cast; the old
+  primitive rig stays behind `characterStyle: 'primitive'`.
+- Narration is the timing authority: scene length comes from measured speech,
+  and `core/audio/align.ts` aligns the known script to voiced segments from the
+  energy envelope, so captions are word-accurate rather than proportional.
+- Vision QA (`core/qa/vision.ts`): two real frames are sent to a
+  vision-capable OpenAI-compatible model. Verified against `qwen2.5vl:7b`,
+  which reviewed a rendered short and reported no animation faults.
+- Installable Windows app: `release/BuilderAI-Setup-0.1.0.exe` (NSIS, icon,
+  shortcuts); `release/win-unpacked/BuilderAI.exe --smoke` captured the live
+  window from the packaged build.
 
 ## Working
 
@@ -58,14 +80,21 @@ never name their location or prop).
 ## Verified this session
 
 - `npm run typecheck` clean.
-- `npm test` 12/12.
+- `npm test` 15/15 (new: word alignment against a synthetic two-burst WAV).
 - 540x960 full pipeline: 50.79 s MP4, 12/12 QA checks, 7.6 MB.
 - 1080x1920 full pipeline: see `TESTING.md` / `CHANGELOG.md`.
 - `npx electron . --smoke` captured the live window (`ui-smoke.png`).
+- `release/win-unpacked/BuilderAI.exe --smoke` printed `SMOKE_OK` from the
+  packaged build and wrote `%APPDATA%/builderai/ui-smoke.png`.
+- Full AI run at 720x1280: 31.3 s MP4, 15/16 QA checks passed (the one warning:
+  five lines never name their location or prop), vision model pass included.
 
 ## Broken / not implemented
 
-- No installable `.exe` yet; the app launches with `npm start`.
+- The vision pass needs a vision model; a text-only model returns an honest
+  "could not run" row instead of a pass.
+- Repeated framing is still common: several scenes share the same medium
+  shot against the same shelves, which the contact sheet shows plainly.
 - Narration uses classic SAPI voices, so delivery is clear but robotic compared
   with neural TTS. There is no bundled neural TTS.
 - Long-form (up to 10 min), batch queue, content library beyond recent projects,

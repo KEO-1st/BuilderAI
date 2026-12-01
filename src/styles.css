@@ -841,3 +841,13 @@ textarea.idea::placeholder {
   color: #666;
   cursor: default;
 }
+
+.hint.ok { color: #7fc08a; }
+.hint.bad { color: #d9a05b; }
+.ai-warning {
+  border: 1px solid #2a2a2a;
+  border-left: 3px solid #d9a05b;
+  padding: 10px 12px;
+  margin: 0 0 16px;
+  color: #cfc6b8;
+}

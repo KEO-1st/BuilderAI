@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { AppInfo, Concept, NarrationProviderInfo, PipelineEvent, ProjectRecord, Settings, Storyboard } from './types';
+import type { AiStatus, AppInfo, Concept, NarrationProviderInfo, PipelineEvent, ProjectRecord, ScriptDraft, Settings, Storyboard } from './types';
 
-type Screen = 'home' | 'concepts' | 'script' | 'producing' | 'review' | 'publish';
+type Screen = 'home' | 'concepts' | 'script' | 'storyboard' | 'producing' | 'review' | 'publish';
 
 const STAGE_LABELS: Record<string, string> = {
   concepts: 'Ideas',
@@ -35,6 +35,9 @@ export default function App() {
   const [qaOpen, setQaOpen] = useState(false);
   const [copied, setCopied] = useState('');
   const [script, setScript] = useState<Storyboard | null>(null);
+  const [draft, setDraft] = useState<ScriptDraft | null>(null);
+  const [aiStatus, setAiStatus] = useState<AiStatus | null>(null);
+  const [aiPresets, setAiPresets] = useState<Array<{ id: string; label: string; baseUrl: string; model: string; needsKey: boolean; note: string }>>([]);
   const [providers, setProviders] = useState<NarrationProviderInfo[]>([]);
   const [manualFiles, setManualFiles] = useState<Record<string, string>>({});
   const [previewing, setPreviewing] = useState('');
@@ -96,15 +99,36 @@ export default function App() {
     if (!selectedConcept) return;
     setBusy(true);
     setError('');
+    setScript(null);
     try {
-      const res = await window.builderai.buildStoryboard(idea.trim(), selectedConcept.id, concepts);
-      setScript(res.storyboard);
+      const res = await window.builderai.writeScript(idea.trim(), selectedConcept);
+      setDraft(res);
       setScreen('script');
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
       setBusy(false);
     }
+  }
+
+  async function approveScript() {
+    if (!selectedConcept || !draft) return;
+    setBusy(true);
+    setError('');
+    try {
+      const res = await window.builderai.buildStoryboard(idea.trim(), selectedConcept.id, concepts, draft);
+      setScript(res.storyboard);
+      if (res.script) setDraft(res.script);
+      setScreen('storyboard');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function updateDraftLine(i: number, text: string) {
+    setDraft((d) => (d ? { ...d, lines: d.lines.map((l, ix) => (ix === i ? text : l)) } : d));
   }
 
   const runRender = useCallback(
@@ -142,6 +166,12 @@ export default function App() {
     if (screen !== 'script') return;
     window.builderai.listNarrationProviders().then((r) => setProviders(r.providers)).catch(() => undefined);
   }, [screen]);
+
+  useEffect(() => {
+    if (!settingsOpen) return;
+    window.builderai.aiPresets().then((r) => setAiPresets(r.presets)).catch(() => undefined);
+    window.builderai.testAi().then(setAiStatus).catch(() => undefined);
+  }, [settingsOpen]);
 
   const activeProvider = providers.find((p) => p.id === settings?.narrationProvider);
 
@@ -318,18 +348,68 @@ export default function App() {
           </>
         )}
 
-        {screen === 'script' && script && (
+        {screen === 'script' && draft && (
           <>
             <div className="page-head">
               <div>
-                <h2>{script.meta.title}</h2>
+                <h2>{draft.title}</h2>
                 <p>
-                  {script.scenes.length} scenes · {activeProvider ? `${activeProvider.label}${activeProvider.available ? '' : ' (unavailable)'}` : 'Narration'} · edit any line
+                  {draft.lines.length} lines ·{' '}
+                  {draft.source === 'ai' ? `written by ${draft.provider}` : 'built-in engine (no AI answered)'} · edit
+                  anything before approving
                 </p>
               </div>
               <div className="actions-row">
                 <button className="btn ghost" onClick={() => setScreen('concepts')}>
                   Back
+                </button>
+                <button className="btn primary" onClick={approveScript} disabled={busy}>
+                  {busy ? 'Storyboarding…' : 'Approve script'}
+                </button>
+              </div>
+            </div>
+            {draft.source !== 'ai' && (
+              <p className="hint ai-warning">
+                {draft.detail} Add an AI endpoint in Settings to have a model write the script and shot plan.
+              </p>
+            )}
+            <div className="script-list">
+              {draft.lines.map((line, i) => (
+                <div className="script-scene" key={i}>
+                  <div className="script-meta">
+                    <span className="scene-num">{String(i + 1).padStart(2, '0')}</span>
+                    <span className="faint">{line.split(/\s+/).length} words</span>
+                  </div>
+                  <textarea
+                    className="script-line"
+                    value={line}
+                    rows={2}
+                    onChange={(e) => updateDraftLine(i, e.target.value)}
+                  />
+                </div>
+              ))}
+            </div>
+            <div className="footer-actions">
+              <button className="btn ghost" onClick={writeScript} disabled={busy}>
+                Rewrite script
+              </button>
+              <span className="faint">Narration is generated after the storyboard is approved.</span>
+            </div>
+          </>
+        )}
+
+        {screen === 'storyboard' && script && (
+          <>
+            <div className="page-head">
+              <div>
+                <h2>{script.meta.title}</h2>
+                <p>
+                  {script.scenes.length} shots · {activeProvider ? `${activeProvider.label}${activeProvider.available ? '' : ' (unavailable)'}` : 'Narration'} · edit any line
+                </p>
+              </div>
+              <div className="actions-row">
+                <button className="btn ghost" onClick={() => setScreen('script')}>
+                  Back to script
                 </button>
                 <button className="btn primary" onClick={() => runRender('new')} disabled={busy}>
                   Render video
@@ -342,7 +422,8 @@ export default function App() {
                   <div className="script-meta">
                     <span className="scene-num">{String(i + 1).padStart(2, '0')}</span>
                     <span className="faint">
-                      {scene.environment} · {scene.camera.shot} · {Math.round(scene.duration)}s
+                      {scene.environment} · {scene.camera.shot} · {scene.camera.move} ·{' '}
+                      {scene.actions.map((a) => a.action).join('/') || 'idle'} · {Math.round(scene.duration)}s
                     </span>
                     <span className="scene-purpose">{scene.objective}</span>
                   </div>
@@ -354,7 +435,7 @@ export default function App() {
                   />
                   <div className="script-tools">
                     <span className="faint">
-                      {manualFiles[scene.id] ? manualFiles[scene.id].split(/[\\/]/).pop() : 'App-generated voice'}
+                      {manualFiles[scene.id] ? manualFiles[scene.id].split(/[\/]/).pop() : 'App-generated voice'}
                     </span>
                     <button className="link-btn" onClick={() => preview(scene.id, scene.narration.text)} disabled={previewing === scene.id}>
                       {previewing === scene.id ? 'Generating…' : 'Hear this line'}
@@ -681,30 +762,81 @@ export default function App() {
                     <input
                       type="checkbox"
                       checked={settings.useLlm}
-                      onChange={async (e) => setSettings(await window.builderai.saveSettings({ useLlm: e.target.checked }))}
+                      onChange={async (e) => {
+                        setSettings(await window.builderai.saveSettings({ useLlm: e.target.checked }));
+                        setAiStatus(null);
+                      }}
                     />
-                    Use a local language model when available
+                    Let AI write concepts, script and shots
                   </label>
-                  <span className="hint">Leave on to use Ollama / LM Studio if they are running. Off = built-in story engine.</span>
+                  <span className="hint">
+                    Off = built-in story engine. When on, the script screen always says which model wrote the lines, or
+                    that the built-in engine did.
+                  </span>
                 </div>
 
                 <div className="field">
-                  <label>Local model endpoint</label>
+                  <label>AI provider</label>
+                  <select
+                    value={settings.aiPreset ?? 'ollama'}
+                    onChange={async (e) => {
+                      const preset = aiPresets.find((p) => p.id === e.target.value);
+                      const next = await window.builderai.saveSettings({
+                        aiPreset: e.target.value,
+                        ...(preset ? { llmUrl: preset.baseUrl, llmModel: preset.model } : {}),
+                      });
+                      setSettings(next);
+                      setAiStatus(null);
+                    }}
+                  >
+                    {(aiPresets.length ? aiPresets : [{ id: 'ollama', label: 'Ollama (local)' }]).map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.label}
+                      </option>
+                    ))}
+                  </select>
                   <input
                     type="text"
                     value={settings.llmUrl}
+                    placeholder="https://api.example.com/v1"
                     onChange={(e) => setSettings({ ...settings, llmUrl: e.target.value })}
                     onBlur={() => window.builderai.saveSettings({ llmUrl: settings.llmUrl })}
                   />
                   <input
                     type="text"
                     value={settings.llmModel}
+                    placeholder="model id"
                     onChange={(e) => setSettings({ ...settings, llmModel: e.target.value })}
                     onBlur={() => window.builderai.saveSettings({ llmModel: settings.llmModel })}
                   />
+                  <input
+                    type="password"
+                    value={settings.llmKey ?? ''}
+                    placeholder="API key (stored on this PC only)"
+                    onChange={(e) => setSettings({ ...settings, llmKey: e.target.value })}
+                    onBlur={() => window.builderai.saveSettings({ llmKey: settings.llmKey })}
+                  />
                   <span className="hint">
-                    {info?.llm.available ? `Connected: ${info.llm.model}` : 'Not running — the built-in engine is used instead.'}
+                    {aiPresets.find((p) => p.id === (settings.aiPreset ?? 'ollama'))?.note}
                   </span>
+                  <div className="actions-row">
+                    <button
+                      className="btn ghost"
+                      onClick={async () => {
+                        setAiStatus(null);
+                        setAiStatus(await window.builderai.testAi());
+                      }}
+                    >
+                      Test connection
+                    </button>
+                    <span className={`hint ${aiStatus?.reachable ? 'ok' : aiStatus ? 'bad' : ''}`}>
+                      {aiStatus
+                        ? aiStatus.reachable
+                          ? `Connected · ${aiStatus.model}`
+                          : aiStatus.detail
+                        : 'Not tested'}
+                    </span>
+                  </div>
                 </div>
 
                 <div className="field">

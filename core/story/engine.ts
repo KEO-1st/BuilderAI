@@ -399,14 +399,14 @@ function propPlacement(kind: string, index: number): { x: number; y: number; z: 
 export function conceptToStoryboard(
   concept: Concept,
   idea: string,
-  opts: { seed?: number; title?: string } = {},
+  opts: { seed?: number; title?: string; characters?: Storyboard['characters'] } = {},
 ): Storyboard {
   const seed = opts.seed ?? hashString(idea + concept.id);
   const rng = mulberry32(seed);
   const subject = normalizeIdea(idea);
   const angle = ANGLES.find((a) => a.id === concept.id) ?? ANGLES[0];
   const subjectIntent = analyzeLine(idea);
-  const characters = makeCharacters(seed, angle.id, subjectIntent.topic?.id);
+  const characters = opts.characters ?? makeCharacters(seed, angle.id, subjectIntent.topic?.id);
 
   // Slight per-run variation keeps regenerated videos from looking identical.
   const drift = 0.85 + rng() * 0.3;

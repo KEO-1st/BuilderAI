@@ -14,7 +14,18 @@ SEO description and tags.
 - FFmpeg on `PATH` (used for audio/video assembly and QA sampling)
 - Google Chrome or Microsoft Edge (used headlessly for frame rendering)
 
-## Run
+## Install (Windows)
+
+`release/BuilderAI-Setup-0.1.0.exe` is a real NSIS installer: per-user install,
+Start-menu and desktop shortcuts, app icon, no browser and no terminal needed.
+Rebuild it with:
+
+```bash
+npm install
+npm run dist       # build UI/main/render, then electron-builder --win
+```
+
+## Run from source
 
 ```bash
 npm install
@@ -23,11 +34,20 @@ npm start          # builds UI + Electron main + render bundle, launches the app
 
 `npm run dev` runs the Vite dev server plus Electron for UI iteration.
 
+## AI provider
+
+Settings → AI: Ollama, LM Studio, OpenAI, OpenRouter, Groq or any
+OpenAI-compatible `/v1` endpoint, with a "Test connection" button. Story, five
+concepts, script and shot plan come from that model; if it is unreachable the app
+says so and labels the built-in engine output as `built-in engine`.
+Vision QA uses a separate model when `BUILDERAI_VISION_MODEL` is set (e.g.
+`qwen2.5vl:7b`); otherwise it is reported as skipped.
+
 ## Verify pipeline without the UI
 
 ```bash
 npm run build:render
-node scripts/render-cli.mjs "why elevators hum at night" out.mp4
+node scripts/render-cli.mjs "why elevators hum at night" --ai --stills 1,5,9
 ```
 
 ## Documentation

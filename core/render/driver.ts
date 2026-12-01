@@ -38,7 +38,11 @@ export function renderPageUrl(): string {
     path.join(process.cwd(), 'render', 'index.html'),
   ];
   for (const c of candidates) {
-    if (fs.existsSync(c)) return pathToFileURL(c).href;
+    if (fs.existsSync(c)) {
+      // packaged builds unpack render/ next to the asar so Chrome can read it
+      const plain = c.replace(`${path.sep}app.asar${path.sep}`, `${path.sep}app.asar.unpacked${path.sep}`);
+      return pathToFileURL(fs.existsSync(plain) ? plain : c).href;
+    }
   }
   throw new Error(`render/index.html not found (looked in: ${candidates.join(', ')})`);
 }

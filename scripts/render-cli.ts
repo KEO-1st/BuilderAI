@@ -21,6 +21,7 @@ async function main() {
   const stills = getFlag('stills');
   const narrationProvider = (getFlag('provider') as 'piper' | 'sapi' | 'elevenlabs' | 'manual') ?? 'piper';
   const narrationRate = Number(getFlag('rate') ?? 1.1);
+  const useAi = argv.includes('--ai');
 
   fs.mkdirSync(dataDir, { recursive: true });
   const projectId = `cli-${Date.now().toString(36)}`;
@@ -30,7 +31,7 @@ async function main() {
     width,
     height,
     seed: Number(getFlag('seed') ?? 7),
-    useLlm: false,
+    useLlm: useAi,
     narrationProvider,
     narrationRate,
     apiKey: process.env.ELEVENLABS_API_KEY,
@@ -46,7 +47,9 @@ async function main() {
   concepts.forEach((c, i) => console.log(`  ${i}: ${c.title} — ${c.logline}`));
 
   const concept = concepts[conceptIdx] ?? concepts[0];
-  const { storyboard } = await buildStoryboard(idea, concept, opts);
+  const { storyboard, script } = await buildStoryboard(idea, concept, opts);
+  console.log(`Script (${script.source === 'ai' ? script.provider : 'built-in engine'}):`);
+  script.lines.forEach((l, i) => console.log(`  ${i + 1}. ${l}`));
   console.log(`\nStoryboard: ${storyboard.scenes.length} scenes, ${storyboard.characters.map((c) => c.name).join(' & ')}`);
 
   if (stills) {

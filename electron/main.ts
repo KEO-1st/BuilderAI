@@ -10,7 +10,8 @@ import { ffmpegAvailable } from '../core/video/ffmpeg';
 import { findChrome } from '../core/render/driver';
 import { listVoices } from '../core/audio/tts';
 import { listProviders } from '../core/audio/providers';
-import { probeLlm } from '../core/story/llm';
+import { aiConfig, PRESETS, probeAi, type ProviderPresetId } from '../core/story/llm';
+import { writeScript, type ScriptDraft } from '../core/story/writer';
 import { ProjectStore, type ProjectRecord } from './storage';
 
 protocol.registerSchemesAsPrivileged([
@@ -87,6 +88,8 @@ function bundleGlobals() {
   const s = store.getSettings();
   process.env.BUILDERAI_LLM_URL = s.llmUrl;
   process.env.BUILDERAI_LLM_MODEL = s.llmModel;
+  process.env.BUILDERAI_AI_PRESET = s.aiPreset ?? 'ollama';
+  if (s.llmKey) process.env.BUILDERAI_LLM_KEY = s.llmKey; else delete process.env.BUILDERAI_LLM_KEY;
 }
 
 app.whenReady().then(async () => {
@@ -104,12 +107,31 @@ app.on('window-all-closed', () => {
 
 /* ------------------------------ IPC ------------------------------ */
 
+function aiOverrides() {
+  const s = store.getSettings();
+  return { presetId: (s.aiPreset ?? 'ollama') as ProviderPresetId, baseUrl: s.llmUrl, model: s.llmModel, apiKey: s.llmKey };
+}
+
+ipcMain.handle('ai:presets', async () => ({ presets: PRESETS, config: aiConfig(aiOverrides()) }));
+
+ipcMain.handle('ai:test', async (_e, payload?: { baseUrl?: string; model?: string; apiKey?: string; presetId?: string }) => {
+  const cfg = aiConfig({ ...aiOverrides(), ...(payload ?? {}) } as Parameters<typeof aiConfig>[0]);
+  return probeAi(cfg, 4000);
+});
+
+ipcMain.handle('script:write', async (_e, payload: { idea: string; concept: Concept }) => {
+  bundleGlobals();
+  const cfg = aiConfig(aiOverrides());
+  const draft = await writeScript(payload.idea, payload.concept, { cfg, useAi: store.getSettings().useLlm });
+  return draft;
+});
+
 ipcMain.handle('app:info', async () => {
   const s = store.getSettings();
   const [ffmpeg, voices, llm] = await Promise.all([
     ffmpegAvailable(),
     listVoices(),
-    probeLlm(900),
+    probeAi(undefined, 900),
   ]);
   let chrome = '';
   let chromeOk = false;
@@ -139,23 +161,29 @@ ipcMain.handle('concepts:generate', async (_e, idea: unknown) => {
     dataDir: app.getPath('userData'),
     projectId: `draft-${Date.now().toString(36)}`,
     useLlm: store.getSettings().useLlm,
+    ai: aiOverrides(),
   };
   const { concepts, provider, detail } = await generateConceptsPipeline(idea.trim(), opts);
   return { concepts, provider, detail };
 });
 
-ipcMain.handle('storyboard:build', async (_e, payload: { idea: string; conceptId: string; concepts: Concept[] }) => {
-  bundleGlobals();
-  const concept = (payload.concepts || []).find((c) => c.id === payload.conceptId) ?? payload.concepts?.[0];
-  if (!concept) throw new Error('Choose a concept first.');
-  const opts = {
-    dataDir: app.getPath('userData'),
-    projectId: `draft-${Date.now().toString(36)}`,
-    useLlm: store.getSettings().useLlm,
-  };
-  const { storyboard, provider, issues } = await buildStoryboard(payload.idea, concept, opts);
-  return { storyboard, provider, issues };
-});
+ipcMain.handle(
+  'storyboard:build',
+  async (_e, payload: { idea: string; conceptId: string; concepts: Concept[]; script?: ScriptDraft }) => {
+    bundleGlobals();
+    const concept = (payload.concepts || []).find((c) => c.id === payload.conceptId) ?? payload.concepts?.[0];
+    if (!concept) throw new Error('Choose a concept first.');
+    const opts = {
+      dataDir: app.getPath('userData'),
+      projectId: `draft-${Date.now().toString(36)}`,
+      useLlm: store.getSettings().useLlm,
+      ai: aiOverrides(),
+      script: payload.script,
+    };
+    const { storyboard, provider, issues, script } = await buildStoryboard(payload.idea, concept, opts);
+    return { storyboard, provider, issues, script };
+  },
+);
 
 ipcMain.handle(
   'project:render',

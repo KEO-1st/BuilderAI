@@ -4,6 +4,7 @@ import type { Storyboard } from '../schema';
 import type { SceneTiming } from '../render/types';
 import type { MixResult } from '../audio/mix';
 import { audioStats, contactSheet, freezeSegments, lumaSeries, probe, sceneChangeCount } from '../video/ffmpeg';
+import type { VisionReview } from './vision';
 
 export interface QaIssue {
   level: 'error' | 'warning' | 'info';
@@ -39,6 +40,7 @@ export interface QaReport {
   };
   contactSheet?: string;
   sampledAt?: string;
+  vision?: VisionReview;
 }
 
 export interface ReviewInput {
@@ -47,6 +49,7 @@ export interface ReviewInput {
   timings: SceneTiming[];
   mix: MixResult;
   outDir: string;
+  vision?: VisionReview;
 }
 
 /**
@@ -131,7 +134,7 @@ export async function reviewRender(input: ReviewInput): Promise<QaReport> {
   // the scene actually stages (props, objective, environment), so a line about
   // a receipt is not illustrated by unrelated exercise animation.
   const envWords: Record<string, string[]> = {
-    store: ['shelf', 'register', 'counter', 'store', 'shop', 'ticket', 'price', 'cash'],
+    store: ['shelf', 'register', 'counter', 'store', 'shop', 'ticket', 'price', 'cash', 'diner', 'receipt', 'printer', 'till', 'aisle', 'mart'],
     elevator: ['elevator', 'lift', 'button', 'panel', 'floor', 'door'],
     lab: ['lab', 'machine', 'gauge', 'bench', 'monitor', 'pressure', 'valve', 'engineer'],
     train: ['train', 'rail', 'wheel', 'track', 'carriage', 'conductor'],
@@ -156,6 +159,27 @@ export async function reviewRender(input: ReviewInput): Promise<QaReport> {
   );
   const envs = new Set(input.storyboard.scenes.map((s) => s.environment));
   add('Environment coherence', envs.size <= 3, `${envs.size} distinct location(s) across ${input.storyboard.scenes.length} scenes`, 'warn');
+
+  if (input.vision) {
+    const v = input.vision;
+    if (v.status === 'skipped') {
+      add('Visual review (vision model)', true, `skipped — ${v.detail}`, 'warn', 'vision-skipped');
+      checks[checks.length - 1].status = 'warn';
+    } else if (v.status === 'error') {
+      add('Visual review (vision model)', false, `could not run — ${v.detail}`, 'warn', 'vision-error');
+    } else if (v.status === 'pass') {
+      add('Visual review (vision model)', true, `${v.provider} saw no animation faults`, 'warn', 'vision-pass');
+    } else {
+      add(
+        'Visual review (vision model)',
+        false,
+        `${v.provider}: ${v.findings.map((f) => f.message).join('; ')}`,
+        'warn',
+        'vision-issues',
+      );
+      issues.push(...v.findings.map((f) => ({ level: f.level, code: f.code, message: f.message })));
+    }
+  }
 
   const failed = checks.filter((c) => c.status === 'fail').length;
   return {

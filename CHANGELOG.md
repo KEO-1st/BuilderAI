@@ -1,5 +1,19 @@
 # CHANGELOG
 
+## Session 3 — AI-first engine, real installer
+
+- AI providers reworked into presets with reachability probing, JSON repair and
+  explicit AI/fallback reporting (`core/story/llm.ts`).
+- Script-first pipeline: `writeScript` → approval → `buildStoryboardFromScript`,
+  wired through Electron IPC, preload, types and two new UI screens.
+- New `core/story/writer.ts`; concepts and shot plans now come from the model,
+  validated against the storyboard schema with a labelled fallback.
+- Word-level narration alignment (`core/audio/align.ts`) feeding caption cues.
+- Vision-model QA pass (`core/qa/vision.ts`, `core/video/ffmpeg.ts frameAt`).
+- Packaged Windows app via electron-builder (`electron-builder.yml`,
+  `build/icon.png`, `npm run dist`), tested from `release/win-unpacked`.
+- 3 new tests (15 total).
+
 ## [0.2.0] — session 2 (creative foundation)
 
 ### Story

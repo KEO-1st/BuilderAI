@@ -33,8 +33,11 @@ export interface Settings {
   narrationRate?: number;
   resolution: '1080' | '720';
   useLlm: boolean;
+  /** AI provider preset id (see core/story/llm.ts PRESETS) */
+  aiPreset?: string;
   llmUrl: string;
   llmModel: string;
+  llmKey?: string;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -42,8 +45,9 @@ export const DEFAULT_SETTINGS: Settings = {
   narrationRate: 1.1,
   resolution: '1080',
   useLlm: true,
+  aiPreset: 'ollama',
   llmUrl: 'http://127.0.0.1:11434/v1',
-  llmModel: 'llama3.1',
+  llmModel: 'qwen2.5:7b',
 };
 
 export class ProjectStore {

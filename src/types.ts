@@ -5,13 +5,33 @@ import type { PublishingAssets } from '../core/publish/assets';
 
 export type { Concept, Storyboard, ProjectRecord, Settings, QaReport, PublishingAssets };
 
+export interface AiStatus {
+  configured: boolean;
+  reachable: boolean;
+  presetId: string;
+  label: string;
+  baseUrl: string;
+  model: string;
+  detail: string;
+  models?: string[];
+}
+
+export interface ScriptDraft {
+  title: string;
+  lines: string[];
+  source: 'ai' | 'built-in';
+  provider: string;
+  detail: string;
+  issues: string[];
+}
+
 export interface AppInfo {
   version: string;
   dataDir: string;
   projects: number;
   ffmpeg: { ok: boolean; version?: string; detail: string };
   voices: Array<{ name: string; culture: string }>;
-  llm: { available: boolean; model?: string; detail: string };
+  llm: AiStatus;
   chrome: string;
   chromeOk: boolean;
   settings: Settings;
@@ -38,7 +58,15 @@ declare global {
     builderai: {
       getInfo(): Promise<AppInfo>;
       generateConcepts(idea: string): Promise<{ concepts: Concept[]; provider: string; detail: string }>;
-      buildStoryboard(idea: string, conceptId: string, concepts: Concept[]): Promise<{ storyboard: Storyboard; provider: string; issues: string[] }>;
+      buildStoryboard(
+        idea: string,
+        conceptId: string,
+        concepts: Concept[],
+        script?: ScriptDraft,
+      ): Promise<{ storyboard: Storyboard; provider: string; issues: string[]; script: ScriptDraft }>;
+      writeScript(idea: string, concept: Concept): Promise<ScriptDraft>;
+      aiPresets(): Promise<{ presets: Array<{ id: string; label: string; baseUrl: string; model: string; needsKey: boolean; note: string }>; config: { presetId: string; baseUrl: string; model: string } }>;
+      testAi(patch?: { presetId?: string; baseUrl?: string; model?: string; apiKey?: string }): Promise<AiStatus>;
       render(payload: {
         idea: string;
         conceptId: string;

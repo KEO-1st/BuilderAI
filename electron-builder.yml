@@ -1,0 +1,29 @@
+appId: com.builderai.studio
+productName: BuilderAI
+copyright: BuilderAI
+directories:
+  output: release
+  buildResources: build
+files:
+  - dist-electron/**/*
+  - dist-ui/**/*
+  - dist-render/**/*
+  - render/index.html
+  - package.json
+asarUnpack:
+  - dist-render/**
+  - render/**
+extraMetadata:
+  main: dist-electron/main.js
+win:
+  target:
+    - nsis
+  icon: build/icon.png
+  artifactName: BuilderAI-Setup-${version}.${ext}
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: BuilderAI

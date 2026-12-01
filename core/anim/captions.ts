@@ -5,6 +5,8 @@ export interface CaptionCue {
   text: string;
   start: number;
   end: number;
+  /** measured word timings from the narration audio (absolute scene time) */
+  words?: WordCue[];
 }
 
 export interface WordCue {
@@ -15,6 +17,11 @@ export interface WordCue {
 
 /** Split a caption cue into word-level timings proportional to word length. */
 export function wordsForCue(cue: CaptionCue): WordCue[] {
+  if (cue.words?.length) {
+    // keep only words still present after the user edits a line
+    const edited = cue.text.trim().split(/\s+/).filter(Boolean);
+    if (edited.length === cue.words.length) return cue.words;
+  }
   const words = cue.text.trim().split(/\s+/).filter(Boolean);
   if (words.length === 0) return [];
   const weights = words.map((w) => Math.max(2, w.replace(/[^a-zA-Z0-9]/g, '').length) + 1);

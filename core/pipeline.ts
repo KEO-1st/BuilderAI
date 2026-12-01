@@ -4,10 +4,14 @@ import crypto from 'node:crypto';
 import type { Concept, Storyboard } from './schema';
 import { validateStoryboard } from './schema';
 import { conceptToStoryboard, generateConcepts, normalizeIdea, validateConceptList } from './story/engine';
-import { llmJson, probeLlm } from './story/llm';
-import { ConceptsPrompt, StoryboardPrompt } from './story/prompts';
+import { aiConfig, aiJson, probeAi, type AiConfig } from './story/llm';
+import { ConceptsPrompt } from './story/prompts';
+import { buildStoryboardFromScript, writeScript, type ScriptDraft } from './story/writer';
 import { listVoices } from './audio/tts';
 import { readWav, toMono, writeWav } from './audio/wav';
+import { alignScript } from './audio/align';
+import { visionReview } from './qa/vision';
+import { frameAt } from './video/ffmpeg';
 import { SapiProvider, providerFor, type NarrationProviderId } from './audio/providers';
 import { mixAudio, NARRATION_LEAD, type MixResult } from './audio/mix';
 import { renderFrames } from './render/driver';
@@ -47,6 +51,8 @@ export interface PipelineOptions {
   fps?: number;
   chromePath?: string;
   useLlm?: boolean;
+  /** AI endpoint overrides from Settings */
+  ai?: Partial<AiConfig>;
   signal?: AbortSignal;
   narrationProvider?: NarrationProviderId;
   apiKey?: string;
@@ -54,6 +60,8 @@ export interface PipelineOptions {
   narrationRate?: number;
   /** sceneId -> audio file the user supplied for that line */
   manualFiles?: Record<string, string>;
+  /** run the vision-model visual review (default: on when AI is enabled) */
+  vision?: boolean;
 }
 
 const emit = (opts: PipelineOptions, stage: Stage, percent: number, message: string) =>
@@ -70,18 +78,21 @@ export async function generateConceptsPipeline(
   const subject = normalizeIdea(idea);
   emit(opts, 'concepts', 10, 'Reading your idea');
   if (opts.useLlm !== false) {
-    const probe = await probeLlm(1500);
-    if (probe.available) {
+    const cfg = aiConfig(opts.ai);
+    const probe = await probeAi(cfg, 2500);
+    if (probe.reachable) {
       try {
         emit(opts, 'concepts', 40, `Asking ${probe.model} for five angles`);
-        const raw = await llmJson<unknown>(ConceptsPrompt.system, ConceptsPrompt.user(idea));
+        const raw = await aiJson<unknown>(ConceptsPrompt.system, ConceptsPrompt.user(idea), {
+          cfg: { ...cfg, model: probe.model }, temperature: 0.95,
+        });
         const concepts = validateConceptList(raw);
         if (concepts) {
           emit(opts, 'concepts', 100, 'Five concepts ready');
           return { concepts, provider: 'local-llm', detail: probe.detail };
         }
       } catch {
-        /* fall through to the deterministic engine */
+        /* fall through to the deterministic engine, reported below */
       }
     }
   }
@@ -97,33 +108,21 @@ export async function generateConceptsPipeline(
 export async function buildStoryboard(
   idea: string,
   concept: Concept,
-  opts: PipelineOptions,
-): Promise<{ storyboard: Storyboard; provider: 'local-engine' | 'local-llm'; issues: string[] }> {
+  opts: PipelineOptions & { scriptLines?: string[]; script?: ScriptDraft; characters?: Storyboard['characters'] },
+): Promise<{ storyboard: Storyboard; provider: 'local-engine' | 'local-llm'; issues: string[]; script: ScriptDraft }> {
   emit(opts, 'script', 15, 'Writing the script');
-  const issues: string[] = [];
-  if (opts.useLlm !== false) {
-    const probe = await probeLlm(1200);
-    if (probe.available) {
-      try {
-        emit(opts, 'script', 40, 'Drafting the storyboard');
-        const raw = await llmJson<unknown>(
-          StoryboardPrompt.system,
-          StoryboardPrompt.user(idea, concept, conceptToStoryboard(concept, idea, { seed: opts.seed })),
-        );
-        const check = validateStoryboard(raw);
-        if (check.ok) {
-          emit(opts, 'script', 100, 'Storyboard validated');
-          return { storyboard: check.data!, provider: 'local-llm', issues };
-        }
-        issues.push(...check.issues.map((i) => `${i.path}: ${i.message}`).slice(0, 6));
-      } catch (err) {
-        issues.push(err instanceof Error ? err.message : String(err));
-      }
-    }
-  }
-  const storyboard = conceptToStoryboard(concept, idea, { seed: opts.seed });
-  emit(opts, 'script', 100, `${storyboard.scenes.length} scenes, ${storyboard.characters.length} characters`);
-  return { storyboard, provider: 'local-engine', issues };
+  const cfg = opts.ai ? aiConfig(opts.ai) : undefined;
+  const draft = opts.script
+    ?? (opts.scriptLines?.length
+      ? { title: concept.title, lines: opts.scriptLines, source: 'ai' as const, provider: 'approved script', detail: 'script approved by the user', issues: [] }
+      : await writeScript(idea, concept, { cfg, useAi: opts.useLlm !== false }));
+  emit(opts, 'script', 55, `${draft.lines.length} lines (${draft.source === 'ai' ? draft.provider : 'built-in engine'})`);
+  const result = await buildStoryboardFromScript(idea, concept, draft, {
+    seed: opts.seed, cfg, useAi: opts.useLlm !== false, characters: opts.characters,
+  });
+  const provider = result.source === 'ai' || draft.source === 'ai' ? 'local-llm' : 'local-engine';
+  emit(opts, 'script', 100, `${result.storyboard.scenes.length} scenes, ${result.storyboard.characters.length} characters`);
+  return { storyboard: result.storyboard, provider, issues: result.issues, script: { ...draft, issues: [...draft.issues, ...result.issues] } };
 }
 
 /* ------------------------------------------------------------------ */
@@ -222,7 +221,7 @@ export async function renderStoryboard(
       duration: Math.min(cue.duration, Math.max(0.6, duration - cue.start - 0.1)),
     }));
     const cues: CaptionCue[] = d
-      ? [{ text: scene.narration.text, start: NARRATION_LEAD, end: NARRATION_LEAD + d }]
+      ? [alignedCue(scene, narrationPaths.get(scene.id), NARRATION_LEAD, d)]
       : [{ text: scene.narration.text, start: 0.35, end: Math.max(1.2, duration - 0.5) }];
     timings.push({ sceneId: scene.id, start: cursor, duration: scene.duration, captions: cues, envelope: [] });
     cursor += scene.duration;
@@ -296,7 +295,23 @@ export async function renderStoryboard(
       await assembleVideo({ framesDir, audioPath, outPath: videoPath, fps });
 
       emit(opts, 'review', 94, 'Reviewing the render');
-      qa = await reviewRender({ videoPath, storyboard, timings, mix, outDir: projectDir });
+      // vision review: sample three real frames and let a vision model judge them
+      let vision;
+      if (opts.vision !== false && opts.useLlm !== false) {
+        emit(opts, 'review', 96, 'Asking a vision model to look at the frames');
+        const frames = [];
+        const picks = [0.25, 0.7].map((f) => Math.min(Math.max(0, total * f), Math.max(0, total - 0.2)));
+        for (let fi = 0; fi < picks.length; fi++) {
+          const file = path.join(projectDir, `vision-${fi + 1}.jpg`);
+          try {
+            frames.push({ at: picks[fi], jpeg: await frameAt(videoPath, picks[fi], file) });
+          } catch {
+            /* frame grab is best-effort */
+          }
+        }
+        vision = await visionReview({ frames, storyboard, config: opts.ai });
+      }
+      qa = await reviewRender({ videoPath, storyboard, timings, mix, outDir: projectDir, vision });
       if (qa.ok) break;
 
       const hasRenderFault = qa.metrics.blackFrameRatio > 0.1 || qa.metrics.meanLuma < 12;
@@ -335,4 +350,23 @@ export async function generatePublishing(
   const assets = await buildPublishingAssets(concept, output.payload.storyboard, output.videoPath, dir, idea);
   emit(opts, 'publish', 100, 'Publishing pack ready');
   return assets;
+}
+
+/** Word-accurate captions: align the known line to the measured narration. */
+function alignedCue(scene: { narration: { text: string } }, wavPath: string | undefined, lead: number, duration: number): CaptionCue {
+  if (!wavPath || !fs.existsSync(wavPath)) {
+    return { text: scene.narration.text, start: lead, end: lead + duration };
+  }
+  try {
+    const data = readWav(fs.readFileSync(wavPath));
+    const aligned = alignScript(scene.narration.text, toMono(data), data.sampleRate);
+    return {
+      text: scene.narration.text,
+      start: lead + Math.max(0, aligned.speechStart - 0.06),
+      end: lead + Math.min(duration, aligned.speechEnd + 0.12),
+      words: aligned.words.map((w) => ({ word: w.word, start: lead + w.start, end: lead + w.end })),
+    };
+  } catch {
+    return { text: scene.narration.text, start: lead, end: lead + duration };
+  }
 }

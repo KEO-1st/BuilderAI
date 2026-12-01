@@ -3,8 +3,11 @@ import { contextBridge, ipcRenderer } from 'electron';
 const api = {
   getInfo: () => ipcRenderer.invoke('app:info'),
   generateConcepts: (idea: string) => ipcRenderer.invoke('concepts:generate', idea),
-  buildStoryboard: (idea: string, conceptId: string, concepts: unknown[]) =>
-    ipcRenderer.invoke('storyboard:build', { idea, conceptId, concepts }),
+  buildStoryboard: (idea: string, conceptId: string, concepts: unknown[], script?: unknown) =>
+    ipcRenderer.invoke('storyboard:build', { idea, conceptId, concepts, script }),
+  writeScript: (idea: string, concept: unknown) => ipcRenderer.invoke('script:write', { idea, concept }),
+  aiPresets: () => ipcRenderer.invoke('ai:presets'),
+  testAi: (patch?: unknown) => ipcRenderer.invoke('ai:test', patch),
   render: (payload: {
     idea: string;
     conceptId: string;
