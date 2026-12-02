@@ -369,7 +369,7 @@ const STAGE: Record<BeatRole, StagePlan> = {
   button: { shot: 'closeup', move: 'static', action: 'talk', expr: 'neutral', sfx: 'hit' },
 };
 
-const PROP_BY_ENV: Record<EnvironmentId, string> = {
+const PROP_BY_ENV: Partial<Record<EnvironmentId, string>> = {
   room: 'desk',
   street: 'streetlight',
   space: 'console',
@@ -421,7 +421,7 @@ export function conceptToStoryboard(
     const tod = angle.times[i % angle.times.length];
     const duration = 5.5 + (i === 0 ? 0.4 : 0) + (i === 6 ? 0.8 : 0) + rng() * 0.9;
     const shot = shotForIntent(intent, role);
-    const propKinds = intent.props.length ? intent.props : role === 'turn' || role === 'payoff' ? [PROP_BY_ENV[env]] : [];
+    const propKinds = intent.props.length ? intent.props : role === 'turn' || role === 'payoff' ? [PROP_BY_ENV[env] ?? 'crate'] : [];
 
     const actorX = propKinds.length ? -0.12 : -0.2 * drift;
     const actors = [{ characterId: 'lead', x: actorX, z: 0.3, facing: propKinds.length ? -0.3 : 0.1, scale: 1, focus: true }];
@@ -459,6 +459,9 @@ export function conceptToStoryboard(
     const camera: CameraCue = {
       move: shot.move,
       shot: framedShot,
+      angle: 'eye',
+      azimuth: 0,
+      subject: 'lead',
       // prop scenes frame the prop and the character together, but a close-up
       // must centre the face or it crops the head at the edge of frame
       focusX: framedShot === 'closeup' || framedShot === 'extreme-closeup' ? actors[0].x : propKinds.length ? 0.2 : actors[0].x,
@@ -509,9 +512,10 @@ export function conceptToStoryboard(
       expressions: exprs,
       props,
       objective: intent.objective || `${plan.action} during: ${line}`,
-      narration: { text: line, speaker: undefined },
+      narration: { text: line },
       sfx: plan.sfx ? [{ sound: plan.sfx, at: 0.25, gain: 0.35 }] : [],
       transitionIn: i === 0 ? 'cut' : i % 3 === 2 ? 'dip' : 'cut',
+      shots: [],
     } satisfies Scene;
   });
 

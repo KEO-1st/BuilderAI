@@ -1,12 +1,40 @@
 # ARCHITECTURE
 
-## AI layer (session 3)
+## AI layer (session 4)
 
 `core/story/llm.ts` resolves provider presets/env, probes the endpoint and calls
 chat completions. `core/story/writer.ts` turns an idea + concept into a narration
-script and then a validated shot plan; `core/audio/align.ts` aligns that script to
-the recorded audio for caption timing. `core/qa/vision.ts` sends sampled frames
-to a vision model and folds its findings into the QA report.
+script (9-11 lines, with one expansion call if a local model returns fewer) and
+`core/story/director.ts` plans the production one narration line at a time: the
+model chooses a set, action, subject, prop and objective per line, and the engine
+expands each beat into 3-4 shots with real coverage grammar. A plan that stays in
+fewer than three sets, or stages fewer than half the lines as physical actions,
+is rejected and reported. `core/audio/align.ts` aligns the script to recorded
+audio for caption timing. `core/qa/vision.ts` sends sampled frames to a vision
+model and folds its findings into the QA report.
+
+## Shot production model
+
+A `Scene` is one approved voiceover line and owns the narration timing. Its
+`shots: Shot[]` are the production units: each shot has its own environment,
+time of day, staging, camera cue and word range. Narration remains the timing
+authority; shot boundaries snap to the measured word timestamps, so no shot can
+drift away from what the narrator is saying.
+
+- `core/anim/sets.ts`: 22 sets (castle, castle wall, village, market, harbor,
+  battlefield, throne hall, workshop, forest, bridge, temple, interiors and
+  modern rooms), with the walkable stage height and clear stage mark of each. A
+  raised set (rampart, quay, bridge deck) moves the cast up to its floor.
+- `core/anim/camera.ts`: subject-solved camera. A shot names a subject and a
+  size; the camera is solved from the subject's position and head height, so
+  close-ups, OTS, low/high, overhead and aerial framings all keep the face in
+  frame. Moves animate framing parameters, never raw coordinates.
+- `core/anim/world.ts`: builds one stage per shot, places the cast on the set's
+  floor, walks them in world space with foot planting, keeps every character
+  silent (`talking = 0`), and draws captions from the measured word cues.
+- `core/story/director.ts`: deterministic shot planner (default) plus the AI
+  beat gate. Both produce the same `Shot` IR; `source` says which was used and
+  every rejection reason is reported in `issues`.
 
 ## Stack decision
 
@@ -33,18 +61,23 @@ resolution is configured (no silent upscale).
 
 ```
 User idea
-  → story/engine.ts  (or optional local LLM via story/llm.ts)
-  → Concept[5]  ──user picks one──►  conceptToStoryboard()
+  → story/engine.ts: Concept[5]  ──user picks one──►  writer.writeScript()
+  → narration script (9-11 voiceover lines, no characters speaking)
+  → director: AI beats (set/action/subject/prop/objective per line)
+       or deterministic planner when no model is configured
+  → Scene[] with 3-4 Shot[] each: every shot has its own set, staging and camera
   → Storyboard IR (zod validated, semantic checks)
-  → audio/tts.ts: one WAV per scene line, measured durations
+  → narration: one WAV per line (Piper default, SAPI fallback), measured
   → retime: scene.duration = measured narration + breathing room
+  → shots: boundaries snapped to measured narration words
   → captions: word cues distributed across measured speech
   → driver.ts: headless Chrome opens render/index.html with the storyboard
-       renderer.ts builds the world, then for each frame i:
+       world.ts builds a stage per shot, then for each frame i:
          window.renderFrame(i/30) → WebGL draw + caption overlay
          page.screenshot() → PNG
   → video/ffmpeg.ts: PNG sequence + mixed WAV → MP4
-  → qa/review.ts: sample frames, contact sheet, black-frame/motion/audio checks
+  → qa/review.ts: sample frames, shot/camera/set checks, contact sheet, audio
+  → qa/vision.ts: two frames to a vision model when configured
   → pipeline corrections (max 2 passes)
   → UI preview → Approve / Regenerate
   → publish/assets.ts: 3 titles, 3 thumbnails, description, tags
@@ -54,10 +87,15 @@ User idea
 
 ```
 core/
-  schema.ts            storyboard IR + validation
-  story/engine.ts      five concepts, staging, storyboard build
+  schema.ts            storyboard IR (Scene → Shot[]) + validation
+  story/engine.ts      five concepts, deterministic staging, storyboard build
+  story/director.ts    shot planner, AI beat gate, set/action/prop inference
+  story/writer.ts      script → director → validated storyboard
   story/llm.ts         optional OpenAI-compatible local model bridge
-  anim/                character rig, face rig, poses, world, camera
+  anim/sets.ts         22 cinematic sets, props, stage heights/marks
+  anim/camera.ts       subject-solved cinematic camera
+  anim/world.ts        per-shot stages, silent cast, world-space walking
+  anim/card/           cut-out character rig and actions
   render/              headless-Chrome frame driver
   audio/               TTS, SFX/music synthesis, mix
   video/               ffmpeg assembly
@@ -91,10 +129,17 @@ tests/                 node:assert tests compiled by esbuild
 
 ## Deliberate limits (honest)
 
-- Narration uses installed Windows SAPI voices (David/Zira). Natural-sounding
-  neural TTS is a future option; a hook exists for any OpenAI-compatible local
-  TTS endpoint, but none is bundled.
-- The "AI" creative layer is a deterministic local story engine unless the user
-  runs a local LLM. No paid cloud model is required or assumed.
+- The deterministic planner is the default when no model answers. It is a real
+  shot planner, but its taste is fixed; only the AI path reads the narration
+  line by line.
+- The AI director plans one beat per line and the engine expands it to 3-4
+  shots. A 10-line short therefore has about 30 shots, not the 40-100 of a longer
+  production; the engine supports more as the script grows.
+- The cast is one cut-out face/body style. Characters can be staged, turned and
+  posed independently, but they are not sculpted 3D actors.
+- Narration is Piper (offline neural) by default, with Windows SAPI as a retry
+  and a manual-recording import. No cloud voice is required.
 - Automatic visual review is frame-based (contact sheet + pixel statistics),
-  not full video understanding. It is described as such in the UI.
+  plus an optional vision model. It is not full video understanding.
+- The vision pass needs a vision-capable model and enough context; a 7B model at
+  4096 tokens reviews two frames only.

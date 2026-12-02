@@ -1,7 +1,8 @@
 import type { Concept, Scene, Storyboard } from '../schema';
 import { validateStoryboard } from '../schema';
 import { conceptToStoryboard, generateConcepts } from './engine';
-import { ScriptPrompt, StoryboardPrompt2 } from './prompts';
+import { DirectorPrompt, ScriptPrompt } from './prompts';
+import { directProduction, directWithBeats, sceneCoverageIssues, type AiBeat, type DirectionResult } from './director';
 import { aiConfig, aiJson, AiError, probeAi, type AiConfig } from './llm';
 
 export type ScriptSource = 'ai' | 'built-in';
@@ -78,10 +79,28 @@ export async function writeScript(
       temperature: 0.9,
       timeoutMs: 150_000,
     });
-    const lines = normalizeLines(raw.lines);
+    let lines = normalizeLines(raw.lines);
     if (!lines) {
       issues.push('model returned a script with the wrong number or shape of lines');
       return { ...fallbackScript(idea, concept), detail: 'The model answer failed validation; the built-in script was used instead.', issues };
+    }
+    // the product targets 45-60 s; local models often stop at 6-8 lines, so
+    // ask once for the missing beats instead of shipping a 20 s short
+    if (lines.length < 9) {
+      try {
+        const longer = await aiJson<ScriptJson>(ScriptPrompt.system, ScriptPrompt.expand(idea, concept, lines), {
+          cfg: { ...cfg, model: status.model },
+          temperature: 0.7,
+          timeoutMs: 150_000,
+        });
+        const expanded = normalizeLines(longer.lines);
+        if (expanded && expanded.length > lines.length) {
+          issues.push(`script expanded from ${lines.length} to ${expanded.length} lines to fill the target runtime`);
+          lines = expanded;
+        }
+      } catch (err) {
+        issues.push(`script expansion failed: ${err instanceof Error ? err.message : String(err)}`);
+      }
     }
     return {
       title: typeof raw.title === 'string' && raw.title.trim() ? raw.title.trim().slice(0, 80) : concept.title,
@@ -98,88 +117,114 @@ export async function writeScript(
   }
 }
 
-interface PlanScene {
-  line?: number;
-  environment?: string;
-  timeOfDay?: string;
-  shot?: string;
-  move?: string;
-  action?: string;
-  expression?: string;
-  actor?: string;
-  prop?: string;
+interface DirectorJson {
+  beats?: AiBeat[];
 }
 
-interface PlanJson {
-  scenes?: PlanScene[];
-}
-
-const ENVS = new Set(['room', 'street', 'space', 'train', 'stage', 'lab', 'desert', 'kitchen', 'store', 'elevator']);
-const SHOTS = new Set(['wide', 'medium', 'closeup']);
-const MOVES = new Set(['static', 'push-in', 'pull-out', 'pan-left', 'pan-right', 'orbit', 'handheld', 'crane-up']);
-const ACTIONS = new Set(['idle', 'talk', 'point', 'wave', 'shrug', 'walk', 'run', 'reach', 'hold', 'inspect', 'celebrate', 'panic', 'lift']);
-const EXPRS = new Set(['neutral', 'happy', 'sad', 'angry', 'surprised', 'scared', 'confused', 'determined']);
-const PROP_ALIASES: Record<string, string> = {
-  register: 'register', till: 'register', cash: 'register', receipt: 'receipt', ticket: 'ticket',
-  panel: 'elevator-panel', button: 'elevator-panel', elevator: 'elevator-panel', indicator: 'floor-indicator',
-  gauge: 'gauge', dial: 'gauge', shelf: 'shelf', cup: 'cup', desk: 'desk', mug: 'cup',
-};
-
-/** Storyboard from the approved lines: AI picks shots, engine guarantees validity. */
+/** Storyboard from the approved lines: the director plans shots, the engine guarantees validity. */
 export async function buildStoryboardFromScript(
   idea: string,
   concept: Concept,
   draft: ScriptDraft,
   opts: { seed?: number; cfg?: AiConfig; useAi?: boolean; characters?: Storyboard['characters'] } = {},
 ): Promise<StoryboardResult> {
-  const seed = opts.seed;
+  const seed = opts.seed ?? 1;
   const base = conceptToStoryboard(concept, idea, { seed, characters: opts.characters });
   applyLines(base, draft.lines);
+  const lines = draft.lines.map((text) => ({ text }));
   const issues: string[] = [];
+  let direction: DirectionResult = directProduction(concept, idea, lines, base.characters, seed);
+  let source: ScriptSource = 'built-in';
+  let provider = 'built-in director';
+
   const cfg = opts.cfg ?? aiConfig();
-  if (opts.useAi === false) {
-    return { storyboard: base, source: 'built-in', provider: 'built-in engine', issues };
-  }
-  let status;
-  try {
-    status = await probeAi(cfg, 2500);
-  } catch {
-    status = null;
-  }
-  if (!status?.reachable) {
-    return { storyboard: base, source: 'built-in', provider: 'built-in engine', issues: [status?.detail ?? 'AI unreachable'] };
-  }
-  try {
-    const cast = base.characters
-      .map((c) => `${c.id} (${c.role}: ${c.name}, ${c.appearance.bodyType}, ${c.appearance.costume})`)
-      .join('; ');
-    const raw = await aiJson<PlanJson>(
-      StoryboardPrompt2.system,
-      StoryboardPrompt2.user(draft.lines, cast, idea),
-      { cfg: { ...cfg, model: status.model }, temperature: 0.7, timeoutMs: 150_000 },
-    );
-    const plan = Array.isArray(raw.scenes) ? raw.scenes : [];
-    if (plan.length === 0) {
-      issues.push('model returned no shot plan');
-      return { storyboard: base, source: 'built-in', provider: 'built-in engine', issues };
+  if (opts.useAi !== false) {
+    let status;
+    try {
+      status = await probeAi(cfg, 2500);
+    } catch {
+      status = null;
     }
-    const byLine = new Map<number, PlanScene>();
-    for (const p of plan) {
-      const i = typeof p.line === 'number' ? p.line : Number(p.line);
-      if (Number.isInteger(i) && i >= 0 && i < base.scenes.length) byLine.set(i, p);
+    if (!status?.reachable) {
+      issues.push(status?.detail ?? 'AI unreachable');
+    } else {
+      try {
+        const cast = base.characters
+          .map((c) => `${c.id} (${c.role}: ${c.name}, ${c.appearance.bodyType}, ${c.appearance.costume})`)
+          .join('; ');
+        // Direct in small batches: a 7B model cannot emit 40 shots in one
+        // answer before the request times out, and a partial answer must not
+        // be mistaken for a complete plan.
+        const GROUPS = 5;
+        const aiBeats: AiBeat[] = [];
+        let failed: string | null = null;
+        for (let start = 0; start < lines.length; start += GROUPS) {
+          const group = lines.slice(start, start + GROUPS).map((l, i) => ({ index: start + i, text: l.text }));
+          try {
+            const raw = await aiJson<DirectorJson>(
+              DirectorPrompt.system,
+              DirectorPrompt.user(group, cast, idea),
+              { cfg: { ...cfg, model: status.model }, temperature: 0.7, timeoutMs: 120_000, maxTokens: 1600 },
+            );
+            const beats = Array.isArray(raw.beats) ? raw.beats : [];
+            if (!beats.length) throw new Error('model returned no beats for this batch');
+            aiBeats.push(...beats);
+          } catch (err) {
+            const msg = err instanceof AiError ? `${err.message}${err.detail ? ` (${err.detail})` : ''}` : String(err);
+            failed = `lines ${start + 1}-${Math.min(lines.length, start + GROUPS)}: ${msg}`;
+            break;
+          }
+        }
+        if (failed) {
+          issues.push(`AI direction stopped at ${failed}; the built-in director planned the whole shot list`);
+        } else {
+          const directed = directWithBeats(concept, idea, lines, base.characters, aiBeats, seed);
+          if (directed.result) {
+            direction = directed.result;
+            source = 'ai';
+            provider = status.model;
+          } else {
+            issues.push(`AI direction was rejected — ${directed.issues.join('; ')}. The built-in director planned the shots.`);
+          }
+        }
+      } catch (err) {
+        const msg = err instanceof AiError ? `${err.message}${err.detail ? ` (${err.detail})` : ''}` : String(err);
+        issues.push(`AI direction failed: ${msg}; the built-in director planned the shots`);
+      }
     }
-    applyPlan(base, byLine, draft.lines);
-    const check = validateStoryboard(base);
-    if (!check.ok) {
-      issues.push(...check.issues.slice(0, 5).map((i) => `${i.path}: ${i.message}`));
-      return { storyboard: conceptToStoryboard(concept, idea, { seed, characters: opts.characters }), source: 'built-in', provider: 'built-in engine', issues };
-    }
-    return { storyboard: base, source: 'ai', provider: status.model, issues };
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    issues.push(msg);
-    return { storyboard: base, source: 'built-in', provider: 'built-in engine', issues };
   }
+
+  attachDirection(base, direction);
+  const check = validateStoryboard(base);
+  const coverage = base.scenes.flatMap(sceneCoverageIssues);
+  if (coverage.length) issues.push(...coverage.slice(0, 5));
+  if (!check.ok) {
+    issues.push(...check.issues.slice(0, 5).map((i) => `${i.path}: ${i.message}`));
+    // repair: re-plan deterministically and re-attach without trusting the AI's staging
+    const repaired = directProduction(concept, idea, lines, base.characters, seed);
+    attachDirection(base, repaired);
+    source = 'built-in';
+    provider = 'built-in director';
+  }
+  return { storyboard: base, source, provider, issues };
+}
+
+/** Copy the planned shots onto the narration scenes and keep legacy fields in sync. */
+function attachDirection(board: Storyboard, direction: DirectionResult) {
+  direction.byLine.forEach((shots, i) => {
+    const scene = board.scenes[i];
+    if (!scene || shots.length === 0) return;
+    scene.shots = shots;
+    const first = shots[0];
+    scene.environment = first.environment;
+    scene.timeOfDay = first.timeOfDay;
+    scene.camera = first.camera;
+    scene.actors = first.actors;
+    scene.actions = first.actions;
+    scene.expressions = first.expressions;
+    scene.props = first.props;
+    scene.objective = shots.map((s) => s.objective).filter(Boolean).join(' / ').slice(0, 300);
+  });
 }
 
 function applyLines(board: Storyboard, lines: string[]) {
@@ -208,45 +253,7 @@ function renumber(scenes: Scene[]): Scene[] {
   return scenes.map((s, i) => ({ ...s, id: `s${i + 1}` }));
 }
 
-function applyPlan(board: Storyboard, byLine: Map<number, PlanScene>, lines: string[]) {
-  // the plan's dominant location wins: one short, one place
-  const votes = new Map<string, number>();
-  byLine.forEach((p) => {
-    if (typeof p.environment === 'string' && ENVS.has(p.environment)) votes.set(p.environment, (votes.get(p.environment) ?? 0) + 1);
-  });
-  const dominant = [...votes.entries()].sort((a, b) => b[1] - a[1])[0]?.[0];
-  const firstEnv = dominant ?? board.scenes[0]?.environment;
-  board.scenes.forEach((scene, i) => {
-    const p = byLine.get(i);
-    if (!p) return;
-    if (typeof p.environment === 'string' && ENVS.has(p.environment)) scene.environment = p.environment as Scene['environment'];
-    // one location per short: only move if the line actually moves
-    if (!movesInLine(lines[i]) && scene.environment !== firstEnv) scene.environment = firstEnv as Scene['environment'];
-    if (p.timeOfDay === 'day' || p.timeOfDay === 'dusk' || p.timeOfDay === 'night') scene.timeOfDay = p.timeOfDay;
-    if (typeof p.shot === 'string' && SHOTS.has(p.shot)) scene.camera.shot = p.shot as Scene['camera']['shot'];
-    if (typeof p.move === 'string' && MOVES.has(p.move)) scene.camera.move = p.move as Scene['camera']['move'];
-    const lead = scene.actors.find((a) => a.characterId === 'lead') ?? scene.actors[0];
-    if (lead) {
-      scene.camera.focusX = lead.x;
-      scene.camera.focusY = scene.camera.shot === 'closeup' ? 1.3 : 1.16;
-    }
-    const actorId = p.actor === 'ally' && board.characters.some((c) => c.id === 'ally') ? 'ally' : 'lead';
-    if (typeof p.action === 'string' && ACTIONS.has(p.action)) {
-      scene.actions = [{ characterId: actorId, action: p.action as Scene['actions'][number]['action'], start: 0.15, duration: Math.max(2, scene.duration - 0.5), loop: false }];
-    }
-    if (typeof p.expression === 'string' && EXPRS.has(p.expression)) {
-      scene.expressions = [{ characterId: actorId, expression: p.expression as Scene['expressions'][number]['expression'], start: 0.15, duration: Math.max(2, scene.duration - 0.5) }];
-    }
-    const kind = typeof p.prop === 'string' ? PROP_ALIASES[p.prop.toLowerCase()] : undefined;
-    if (kind && !scene.props.some((pr) => pr.kind === kind)) {
-      scene.props = [{ id: `p-${scene.id}`, kind, x: (lead?.x ?? 0) + 0.55, y: 0, z: (lead?.z ?? 0) + 0.15, rotation: 0, scale: 1 }];
-    }
-  });
-}
 
-function movesInLine(line: string): boolean {
-  return /\b(walk|walks|walked|goes|went|enters|leaves|arrives|runs|towards|into|outside|across)\b/i.test(line);
-}
 
 /** Convenience for the CLI/tests: concepts → script → storyboard without the UI. */
 export async function writeWholeStory(idea: string, opts: { seed?: number; cfg?: AiConfig; useAi?: boolean } = {}) {

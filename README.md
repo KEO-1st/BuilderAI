@@ -2,10 +2,16 @@
 
 Local-first AI animated-video production, as a real Windows desktop application.
 
-Type an idea → pick one of five story concepts → BuilderAI writes the script and
-storyboard, animates and renders a vertical Short with narration, captions and
-sound, reviews its own output → approve or regenerate → get titles, thumbnails,
-SEO description and tags.
+Type an idea → pick one of five story concepts → BuilderAI writes a voiceover
+script and directs it as a shot list → animates and renders a vertical Short with
+narration, captions and sound, reviews its own output → approve or regenerate →
+get titles, thumbnails, SEO description and tags.
+
+The narrator is never a character. The cast are silent visual actors performing
+the voiceover across real sets (castle, rampart, market, harbor, battlefield,
+workshop, forest, bridge, interiors). Each narration line is covered by several
+shots with their own set, staging and camera, not one character talking in a
+static room.
 
 ## Requirements (already present on the target PC)
 
@@ -37,9 +43,10 @@ npm start          # builds UI + Electron main + render bundle, launches the app
 ## AI provider
 
 Settings → AI: Ollama, LM Studio, OpenAI, OpenRouter, Groq or any
-OpenAI-compatible `/v1` endpoint, with a "Test connection" button. Story, five
-concepts, script and shot plan come from that model; if it is unreachable the app
-says so and labels the built-in engine output as `built-in engine`.
+OpenAI-compatible `/v1` endpoint, with a "Test connection" button. The script
+and the director's per-line beats (set, action, subject, prop, objective) come
+from that model; if it is unreachable or a plan is rejected, the app says so and
+labels the built-in planner as `built-in engine`.
 Vision QA uses a separate model when `BUILDERAI_VISION_MODEL` is set (e.g.
 `qwen2.5vl:7b`); otherwise it is reported as skipped.
 
@@ -48,6 +55,9 @@ Vision QA uses a separate model when `BUILDERAI_VISION_MODEL` is set (e.g.
 ```bash
 npm run build:render
 node scripts/render-cli.mjs "why elevators hum at night" --ai --stills 1,5,9
+# full narrated render with the local director and vision review
+BUILDERAI_VISION_MODEL=qwen2.5vl:7b node scripts/render-cli.mjs \
+  "a king defends his fortress" --width 720 --height 1280 --provider piper --ai --out media/check
 ```
 
 ## Documentation

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { EnvironmentId, TimeOfDay } from '../schema';
 import { toonMaterial } from './character';
 import { plasterTexture, posterTexture, screenTexture, signTexture, tileTexture, woodTexture } from './textures';
+import { buildNewSet, buildSetProp } from './sets';
 
 interface Theme {
   sky: string;
@@ -208,9 +209,15 @@ export interface EnvironmentBuild {
   group: THREE.Group;
   theme: Theme;
   setScale: number;
+  stageY: number;
+  stageX: number;
+  stageZ: number;
+  cameraMinLift?: number;
 }
 
 export function createEnvironment(id: EnvironmentId, tod: TimeOfDay, variation: number, mood: string): EnvironmentBuild {
+  const cinematic = buildNewSet(id, tod, variation, mood);
+  if (cinematic) return cinematic;
   const t = { ...THEMES[tod] };
   if (mood === 'dramatic') t.wall = shade(t.wall, -12);
   if (mood === 'clinical') t.wall = shade(t.wall, 8);
@@ -507,12 +514,21 @@ export function createEnvironment(id: EnvironmentId, tod: TimeOfDay, variation: 
     }
   }
 
-  return { group: g, theme: t, setScale: id === 'space' || id === 'desert' || id === 'street' ? 1.15 : 1 };
+  return {
+    group: g,
+    theme: t,
+    setScale: id === 'space' || id === 'desert' || id === 'street' ? 1.15 : 1,
+    stageY: 0,
+    stageX: 0,
+    stageZ: 0,
+  };
 }
 
 /* ------------------------------- props ------------------------------- */
 
 export function createProp(kind: string): THREE.Group {
+  const cinematic = buildSetProp(kind);
+  if (cinematic) return cinematic;
   const g = new THREE.Group();
   switch (kind) {
     case 'elevator-panel': {

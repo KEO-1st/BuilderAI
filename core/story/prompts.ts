@@ -1,5 +1,3 @@
-import type { Concept, Storyboard } from '../schema';
-
 /**
  * Prompts for an optional local OpenAI-compatible model. The engine validates
  * everything the model returns; a malformed answer falls back to the built-in
@@ -18,67 +16,68 @@ No intros, no "welcome", the first line is the hook. Write for a deadpan narrato
   user: (idea: string) => `Idea: ${idea}\nGive me five distinct story angles.`,
 };
 
-export const StoryboardPrompt = {
-  system: `You are a storyboard director for a 60-second vertical animated short.
-Reply with ONLY a JSON object matching this shape:
-{"version":1,"meta":{"title":string,"conceptId":string,"logline":string,"aspect":"shorts",
-"width":1080,"height":1920,"fps":30,"style":{"palette":"night-city|sunset-warm|clinical|storybook|neon-dusk","lineArt":true,"grain":0.22,"vignette":0.4},"music":"none|curious|driving|warm|tense"},
-"characters":[{"id":"lead","name":string,"role":"protagonist","appearance":{"headShape":"round|oval|boxy|heart","bodyType":"slim|sturdy|tall|small","height":1.0,"palette":{"skin":hex,"outfit":hex,"accent":hex,"hair":hex},"hair":"none|tuft|bun|crop|spiky|bob","accessory":"none|glasses|hat|cap|headphones|badge","eyeStyle":"dot|round|oval","hasMoustache":false,"hasBeard":false}}],
-"scenes":[{"id":"s1","duration":7,"environment":"room|street|space|train|stage|lab|desert|kitchen",
-"timeOfDay":"day|dusk|night","variation":0,
-"lighting":{"mood":"warm|cool|dramatic|moonlit|neutral|sunset|clinical","keyIntensity":1.2,"ambientIntensity":0.6,"rimIntensity":0.8},
-"camera":{"move":"static|push-in|pull-out|pan-left|pan-right|tilt-up|tilt-down|orbit|handheld|crane-up","shot":"wide|medium|closeup|extreme-closeup","focusX":0,"focusY":1.1,"focusZ":0,"fov":36},
-"actors":[{"characterId":"lead","x":0,"z":0,"facing":0,"scale":1,"focus":true}],
-"actions":[{"characterId":"lead","action":"idle|talk|point|wave|shrug|walk|run|reach|hold|inspect|celebrate|panic|sit|fall|lift","start":0.2,"duration":4,"loop":false}],
-"expressions":[{"characterId":"lead","expression":"neutral|happy|sad|angry|surprised|scared|confused|determined","start":0.2,"duration":4}],
-"props":[],"narration":{"text":"the narration line"},
-"sfx":[{"sound":"whoosh|pop|thud|sparkle|alarm|door|rumble|click|cash|engine|hit|crowd","at":0.3,"gain":0.35}],
-"transitionIn":"cut|fade|dip"}],
-"captions":{"mode":"word","y":0.8,"fontSize":78,"uppercase":true,"strokeWidth":11}}
-Keep 6-8 scenes, 5-9 seconds each, 2 characters maximum, valid ids only.`,
-  user: (idea: string, concept: Concept, template: Storyboard) =>
-    `Idea: ${idea}\nChosen concept: ${JSON.stringify(concept)}\n` +
-    `Use this validated storyboard as the structural template (keep ids, timings and staging consistent, rewrite the narration and staging so it serves the concept):\n` +
-    `${JSON.stringify(template)}`,
-};
-
 /**
  * Script step: narration only. The user approves or edits this before any
  * storyboard is built, exactly as a real production does.
  */
 export const ScriptPrompt = {
-  system: `You write narration for a 45-60 second vertical animated short (about 150-190 words).
+  system: `You write the voiceover for a 45-60 second vertical animated short (about 150-190 words).
 Reply with ONLY JSON: {"title": string, "lines": [string, ...]}
 Rules:
 - 9 to 11 lines, each 8-18 words, one spoken sentence per line.
+- This is INDEPENDENT VOICEOVER by a narrator who never appears on screen. The characters are silent visual actors.
+- No dialogue, no quotation marks, no "he said", no character voices. Only the narrator speaks, in third person.
 - Line 1 is the hook: a surprising concrete fact with no setup. No "welcome", no "in this video".
 - Then the setting in one line (who, where, when, one physical detail).
 - Then escalation: 2-4 beats that get bigger, each with a concrete prop or place.
 - Then the mechanism: "Because..." / "You see," explains why, with an everyday analogy.
 - Last line is the ironic payoff and must land the twist.
 - Plain spoken English, contractions, present tense, numbers as words.
+- Name concrete places and objects; the director builds a different set for each new place.
 - Never describe the animation or the camera. Only what a narrator says aloud.
 - Every line must be about the user's subject; never drift to a generic "worker" or "crew".
-- Characters: at most two people, named once, and the subject of the idea is the lead.`,
+- Characters: at most two people who appear on screen, named once; the subject of the idea is the lead.`,
   user: (idea: string, concept: { title: string; logline: string; hook: string; twist: string; tone: string }) =>
     `Idea: ${idea}\nChosen angle: ${concept.title} — ${concept.logline}\nHook direction: ${concept.hook}\nTwist: ${concept.twist}\nTone: ${concept.tone}\nWrite the narration.`,
+  /** Some local models return 6-8 lines; a short is 45-60 s, so ask for the rest. */
+  expand: (
+    idea: string,
+    concept: { title: string; logline: string; twist: string },
+    draft: string[],
+  ) =>
+    `Idea: ${idea}\nChosen angle: ${concept.title} — ${concept.logline}\nTwist: ${concept.twist}\n` +
+    `The draft below is too short (${draft.length} lines). Expand it to 9-11 lines and 150-190 words, keeping its story and voice.\n` +
+    `Draft:\n${draft.map((l, i) => `${i + 1}. ${l}`).join('\n')}\n` +
+    `Return the complete expanded narration as JSON.`,
 };
 
-/** Storyboard step: the approved script lines become shots. */
-export const StoryboardPrompt2 = {
-  system: `You are a storyboard director. You are given approved narration lines and a cast.
-Reply with ONLY JSON: {"scenes":[{"line":number,"environment":"room|street|space|train|stage|lab|desert|kitchen|store|elevator","timeOfDay":"day|dusk|night",
-"shot":"wide|medium|closeup","move":"static|push-in|pull-out|pan-left|pan-right|orbit|handheld|crane-up",
-"action":"idle|talk|point|wave|shrug|walk|run|reach|hold|inspect|celebrate|panic|lift",
-"expression":"neutral|happy|sad|angry|surprised|scared|confused|determined",
-"actor":"lead|ally","prop":"register|receipt|panel|chair|desk|cup|tool|none"}]}
+/**
+ * Director step: for every narration beat the model chooses the place, the
+ * physical action and the object. The engine then builds the coverage (3-4
+ * shots per line) and rejects a plan that stays in one place or stages everyone
+ * as idle.
+ */
+export const DirectorPrompt = {
+  system: `You are the film director of a cinematic vertical animated short. You get approved voiceover lines and a cast.
+Reply with ONLY JSON: {"beats":[{
+ "line": 0,
+ "environment": "castle|castle-wall|village|market|harbor|battlefield|throne-hall|workshop|forest|bridge|house|temple|street|store|room|lab|elevator|train|desert|space|stage|kitchen",
+ "action": "idle|point|wave|shrug|walk|run|reach|hold|inspect|celebrate|panic|sit|kneel|fall|lift|press|type|fight|carry|grab|build|drive|throw|climb|row",
+ "subject": "lead|ally|set",
+ "prop": "one concrete object the shot can show, or none",
+ "objective": "one sentence: what the audience must SEE at this moment"
+}]}
 Rules:
-- One scene per line, in order. The line index is 0-based.
-- Keep ONE environment for the whole video unless the script explicitly moves somewhere else.
-- Show what the line says. If the line is about an object, stage that object (prop) and stay on it.
-- Vary shots: never three identical shots in a row; wide only to show a place, medium for action, closeup for a reveal.
-- The lead is on screen in every scene. Use "ally" only when the line mentions another person.
-- Actions must fit the environment and the sentence.`,
-  user: (lines: string[], cast: string, idea: string) =>
-    `Idea: ${idea}\nCast: ${cast}\nApproved narration lines:\n${lines.map((l, i) => `${i}. ${l}`).join('\n')}`,
+- Exactly ONE beat per narration line, with that line's number. Return every line you were given, in order.
+- The world is built from real places. Across the whole story use at least 4 different environments. When the narration changes place, scale or time, move to a new set. Never keep the whole story in one room.
+- Characters are SILENT actors. No talking, no lip-sync, no dialogue. The narrator is never on screen.
+- Every action must be physical and visible, and must fit the set (row on a ship, kneel in a temple, forge in a workshop, fight on a battlefield). Do not choose idle unless the character is genuinely doing nothing.
+- Name the object the camera can see in the prop field (sword, shield, crate, torch, map, crown, rope, catapult, banner, barrel, chest, table, anvil, column, well). Use "none" only when there is no object.
+- subject is the person the beat is about: "lead", "ally", or "set" for a pure location beat.
+- Use only the cast ids and environments listed. Never invent characters or rooms.`,
+  user: (lines: Array<{ index: number; text: string }>, cast: string, idea: string) =>
+    `Idea: ${idea}\nCast: ${cast}\nApproved narration lines to direct (use these exact line numbers):\n` +
+    `${lines.map((l) => `${l.index}. ${l.text}`).join('\n')}\n` +
+    `Direct only these lines, one beat each.`,
 };
+

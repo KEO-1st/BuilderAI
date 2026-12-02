@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { generateConcepts, conceptToStoryboard, normalizeIdea } from '../core/story/engine';
 import { alignScript } from '../core/audio/align';
 import { validateStoryboard, type Storyboard } from '../core/schema';
+import { buildStoryboardFromScript } from '../core/story/writer';
 import { wordsForCue } from '../core/anim/captions';
 import { actionPose } from '../core/anim/poses';
 import { joinSafe, JOINT_COUNT } from './helpers';
@@ -52,12 +53,36 @@ async function main() {
     assert.ok(normalizeIdea('x'.repeat(200)).length <= 64);
   });
 
-  await test('one story stays in one location and keeps the subject in the script', () => {
+  await test('one story keeps the subject in the script', () => {
     const idea = 'the night shift cashier who found a message in the receipt roll';
     const board = conceptToStoryboard(generateConcepts(idea)[0], idea);
-    assert.equal(new Set(board.scenes.map((s) => s.environment)).size, 1, 'scenes keep one environment');
     const mentioning = board.scenes.filter((s) => /receipt|cashier/i.test(s.narration.text)).length;
     assert.ok(mentioning >= 4, `narration keeps returning to the subject (got ${mentioning})`);
+  });
+
+  await test('director plans many shots across multiple sets', async () => {
+    const idea = 'a king defends his fortress from an approaching army';
+    const concept = generateConcepts(idea)[0];
+    const board = await buildStoryboardFromScript(
+      idea,
+      concept,
+      { title: concept.title, lines: concept.beats.slice(0, 10), source: 'built-in', provider: 'test', detail: '', issues: [] },
+      { useAi: false },
+    );
+    const shots = board.storyboard.scenes.flatMap((s) => s.shots);
+    assert.ok(shots.length >= 24, `expected a real shot list, got ${shots.length}`);
+    const envs = new Set(shots.map((s) => s.environment));
+    assert.ok(envs.size >= 3, `expected several environments, got ${envs.size}`);
+    const setups = new Set(shots.map((s) => `${s.camera.shot}|${s.camera.angle}|${s.camera.move}`));
+    assert.ok(setups.size >= 6, `expected varied camera grammar, got ${setups.size}`);
+    assert.ok(validateStoryboard(board.storyboard).ok, 'directed board validates');
+    for (const scene of board.storyboard.scenes) {
+      const n = scene.narration.text.trim().split(/\s+/).filter(Boolean).length;
+      const covered = new Array<number>(n).fill(0);
+      for (const shot of scene.shots) for (let w = shot.wordStart; w < Math.min(shot.wordEnd, n); w++) covered[w]++;
+      assert.ok(covered.every((c) => c > 0), `${scene.id} shots cover every narration word`);
+      assert.ok(!/["“”]/.test(scene.narration.text), `${scene.id} is voiceover, not dialogue`);
+    }
   });
 
   await test('a close-up is never cropped to one side of the frame', () => {

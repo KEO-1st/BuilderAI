@@ -15,7 +15,7 @@ import { frameAt } from './video/ffmpeg';
 import { SapiProvider, providerFor, type NarrationProviderId } from './audio/providers';
 import { mixAudio, NARRATION_LEAD, type MixResult } from './audio/mix';
 import { renderFrames } from './render/driver';
-import type { RenderPayload, RenderResult, SceneTiming } from './render/types';
+import type { RenderPayload, RenderResult, SceneTiming, ShotTiming } from './render/types';
 import { assembleVideo } from './video/ffmpeg';
 import { reviewRender, type QaReport } from './qa/review';
 import { buildPublishingAssets, type PublishingAssets } from './publish/assets';
@@ -121,7 +121,9 @@ export async function buildStoryboard(
     seed: opts.seed, cfg, useAi: opts.useLlm !== false, characters: opts.characters,
   });
   const provider = result.source === 'ai' || draft.source === 'ai' ? 'local-llm' : 'local-engine';
-  emit(opts, 'script', 100, `${result.storyboard.scenes.length} scenes, ${result.storyboard.characters.length} characters`);
+  const shots = result.storyboard.scenes.reduce((n, s) => n + s.shots.length, 0);
+  const sets = new Set(result.storyboard.scenes.flatMap((s) => s.shots.map((sh) => sh.environment)));
+  emit(opts, 'script', 100, `${shots} shots across ${sets.size} sets, ${result.storyboard.characters.length} characters`);
   return { storyboard: result.storyboard, provider, issues: result.issues, script: { ...draft, issues: [...draft.issues, ...result.issues] } };
 }
 
@@ -172,7 +174,7 @@ export async function renderStoryboard(
   const scenes = storyboard.scenes.map((s) => ({ ...s }));
   for (let i = 0; i < scenes.length; i++) {
     const scene = scenes[i];
-    emit(opts, 'narration', 5 + (i / scenes.length) * 45, `Narrating scene ${i + 1} of ${scenes.length}`);
+    emit(opts, 'narration', 5 + (i / scenes.length) * 45, `Narrating line ${i + 1} of ${scenes.length}`);
     if (!providerInfo.available || !scene.narration.text.trim()) continue;
     const manual = opts.manualFiles?.[scene.id];
     const hash = crypto
@@ -199,7 +201,26 @@ export async function renderStoryboard(
       }
       narrationPaths.set(scene.id, wav);
     } catch (err) {
-      warnings.push(`Narration failed for scene ${i + 1}: ${err instanceof Error ? err.message : String(err)}`);
+      // one failed line must not leave the video silent: retry it with the
+      // always-available Windows voice and say exactly what happened
+      const first = err instanceof Error ? err.message : String(err);
+      warnings.push(`Narration failed for line ${i + 1} (${first}); retrying with the Windows voice.`);
+      fs.rmSync(wav, { force: true });
+      try {
+        const fallback = new SapiProvider();
+        const audio = await fallback.speak({
+          text: scene.narration.text,
+          outWav: wav,
+          rate: opts.narrationRate,
+          manualFile: opts.manualFiles?.[scene.id],
+        });
+        fs.writeFileSync(wav, writeWav({ sampleRate: audio.sampleRate, channels: 1, samples: audio.samples }));
+        narrationDurations.set(scene.id, audio.samples.length / audio.sampleRate);
+        narrationPaths.set(scene.id, wav);
+      } catch (err2) {
+        fs.rmSync(wav, { force: true });
+        warnings.push(`Narration still failed for line ${i + 1}: ${err2 instanceof Error ? err2.message : String(err2)}`);
+      }
     }
   }
 
@@ -223,7 +244,21 @@ export async function renderStoryboard(
     const cues: CaptionCue[] = d
       ? [alignedCue(scene, narrationPaths.get(scene.id), NARRATION_LEAD, d)]
       : [{ text: scene.narration.text, start: 0.35, end: Math.max(1.2, duration - 0.5) }];
-    timings.push({ sceneId: scene.id, start: cursor, duration: scene.duration, captions: cues, envelope: [] });
+    // The narration is the clock: shot boundaries snap to the measured word
+    // timings, so a cut lands on the word that motivates it.
+    const shotTimings = buildShotTimings(scene.duration, scene.shots, cues[0]?.words ?? []);
+    scene.shots.forEach((shot, si) => {
+      const st = shotTimings[si];
+      if (!st) return;
+      const fit = <T extends { start: number; duration: number }>(cue: T): T => ({
+        ...cue,
+        start: Math.min(cue.start, Math.max(0, st.duration - 0.25)),
+        duration: Math.max(0.2, Math.min(cue.duration, st.duration - Math.min(cue.start, Math.max(0, st.duration - 0.25)))),
+      });
+      shot.actions = shot.actions.map(fit);
+      shot.expressions = shot.expressions.map(fit);
+    });
+    timings.push({ sceneId: scene.id, start: cursor, duration: scene.duration, captions: cues, shots: shotTimings, narrated: !!narrationPaths.get(scene.id), envelope: [] });
     cursor += scene.duration;
   }
   const total = cursor;
@@ -300,7 +335,7 @@ export async function renderStoryboard(
       if (opts.vision !== false && opts.useLlm !== false) {
         emit(opts, 'review', 96, 'Asking a vision model to look at the frames');
         const frames = [];
-        const picks = [0.25, 0.7].map((f) => Math.min(Math.max(0, total * f), Math.max(0, total - 0.2)));
+        const picks = [0.3, 0.75].map((f) => Math.min(Math.max(0, total * f), Math.max(0, total - 0.2)));
         for (let fi = 0; fi < picks.length; fi++) {
           const file = path.join(projectDir, `vision-${fi + 1}.jpg`);
           try {
@@ -334,6 +369,35 @@ function readWavSync(file: string) {
   const data = readWav(fs.readFileSync(file));
   return { sampleRate: data.sampleRate, channels: 1, samples: toMono(data) };
 }
+
+/**
+ * Distribute one narration line's measured time across its shots. Each shot
+ * starts on its first covered word, so cuts follow the voice instead of a
+ * proportional guess. Falls back to an even split when no words were measured.
+ */
+function buildShotTimings(sceneDuration: number, shots: Array<{ id: string; wordStart: number; wordEnd: number }>, words: Array<{ start: number }>): ShotTiming[] {
+  if (shots.length === 0) return [];
+  if (shots.length === 1) return [{ shotId: shots[0].id, start: 0, duration: sceneDuration }];
+  const totalWords = Math.max(1, shots[shots.length - 1].wordEnd);
+  const bounds: number[] = [0];
+  for (let i = 1; i < shots.length; i++) {
+    const word = words[shots[i].wordStart];
+    const start = word ? word.start - 0.08 : (shots[i].wordStart / totalWords) * sceneDuration;
+    bounds.push(clamp(start, 0, sceneDuration));
+  }
+  bounds.push(sceneDuration);
+  const minShot = Math.min(0.6, sceneDuration / shots.length);
+  for (let i = 1; i < bounds.length - 1; i++) {
+    bounds[i] = clamp(bounds[i], bounds[i - 1] + minShot, sceneDuration - (bounds.length - 1 - i) * minShot);
+  }
+  return shots.map((shot, i) => ({
+    shotId: shot.id,
+    start: Number(bounds[i].toFixed(3)),
+    duration: Number(Math.max(0.1, bounds[i + 1] - bounds[i]).toFixed(3)),
+  }));
+}
+
+const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
 
 /* ------------------------------------------------------------------ */
 /* Publishing pack                                                     */

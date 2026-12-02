@@ -404,7 +404,9 @@ export default function App() {
               <div>
                 <h2>{script.meta.title}</h2>
                 <p>
-                  {script.scenes.length} shots · {activeProvider ? `${activeProvider.label}${activeProvider.available ? '' : ' (unavailable)'}` : 'Narration'} · edit any line
+                  {script.scenes.reduce((n, s) => n + s.shots.length, 0)} shots ·{' '}
+                  {new Set(script.scenes.flatMap((s) => s.shots.map((sh) => sh.environment))).size} sets ·{' '}
+                  {script.scenes.length} voiceover lines · {activeProvider ? `${activeProvider.label}${activeProvider.available ? '' : ' (unavailable)'}` : 'Narration'}
                 </p>
               </div>
               <div className="actions-row">
@@ -422,8 +424,10 @@ export default function App() {
                   <div className="script-meta">
                     <span className="scene-num">{String(i + 1).padStart(2, '0')}</span>
                     <span className="faint">
-                      {scene.environment} · {scene.camera.shot} · {scene.camera.move} ·{' '}
-                      {scene.actions.map((a) => a.action).join('/') || 'idle'} · {Math.round(scene.duration)}s
+                      {scene.shots.length
+                        ? scene.shots.map((sh) => `${sh.environment} ${sh.camera.shot}${sh.camera.angle === 'eye' ? '' : `/${sh.camera.angle}`}`).join(' · ')
+                        : `${scene.environment} · ${scene.camera.shot} · ${scene.camera.move}`}{' '}
+                      · {Math.round(scene.duration)}s
                     </span>
                     <span className="scene-purpose">{scene.objective}</span>
                   </div>

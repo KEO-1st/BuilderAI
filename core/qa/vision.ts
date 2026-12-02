@@ -32,15 +32,19 @@ export interface VisionInput {
 
 const env = (typeof process !== 'undefined' ? process.env : {}) as Record<string, string | undefined>;
 
-const INSTRUCTIONS = `You are the animation supervisor for a vertical animated short.
-You get frames sampled from the finished video, in time order, plus the script for each scene.
+const INSTRUCTIONS = `You are the animation supervisor for a cinematic vertical animated short.
+You get frames sampled from the finished video, in time order, plus the script and shot list.
+The narration is an independent voiceover; characters must be silent visual actors.
 Judge only what is visible:
 - walking in place: feet slide, no travel while the body "walks"
 - floating: a character or prop hovers above the floor / is not touching the ground
 - clipping: body parts or props intersecting each other or the set
-- repeated framing: consecutive shots look identical (same angle, same pose)
-- action mismatch: the shot does not show what its line says
-- broken frames: empty set with no actor, black frame, unreadable composition
+- repeated framing: consecutive shots look identical (same set, angle, pose)
+- wrong set: the frame does not look like the location the shot list names
+- action mismatch: the shot does not show what its line says or the actor is idle during an action
+- broken faces: eyes/mouth detached from the head, hair covering the face, face rotated off the head
+- composition: subject cropped at the edge, unreadable framing, empty set with no actor, black frame
+- lip-sync/dialogue look: a character posed as if speaking to camera
 Reply with JSON only: {"issues":[{"code":"walk-in-place","message":"what you see and in which frame"}]}
 Use an empty issues array when the frames look correct. Do not invent issues.`;
 
@@ -56,8 +60,12 @@ export async function visionReview(input: VisionInput): Promise<VisionReview> {
   if (input.frames.length === 0) {
     return { status: 'skipped', provider, detail: 'no frames sampled', findings: [] };
   }
+  // keep the prompt inside a small local vision model's context window
   const sceneList = input.storyboard.scenes
-    .map((s, i) => `scene ${i + 1}: location=${s.environment}; line="${s.narration.text}"`)
+    .map((s, i) => {
+      const sets = [...new Set(s.shots.map((sh) => sh.environment))].slice(0, 4).join('/') || s.environment;
+      return `line ${i + 1}: sets=${sets}; narration="${s.narration.text.slice(0, 120)}"`;
+    })
     .join('\n');
   const content: Array<Record<string, unknown>> = [
     { type: 'text', text: `${INSTRUCTIONS}\n\nScript:\n${sceneList}\n\nFrames follow in time order with their timestamps.` },
@@ -79,6 +87,7 @@ export async function visionReview(input: VisionInput): Promise<VisionReview> {
       body: JSON.stringify({
         model,
         temperature: 0.1,
+        max_tokens: 400,
         messages: [
           { role: 'system', content: 'You are a strict animation reviewer. Reply with JSON only.' },
           { role: 'user', content },

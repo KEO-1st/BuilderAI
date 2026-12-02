@@ -4,10 +4,12 @@
 
 `core/qa/review.ts` inspects sampled frames, the audio stream and the storyboard:
 duration, black frames, exposure, audio level/clipping, frozen frames, hard cuts,
-narration coverage, staged characters, caption timing, **visuals match narration**
-(each line must mention its location or prop) and **environment coherence**
-(≤3 distinct locations). Failing checks trigger a limited retry; warnings are
-reported to the user, not hidden.
+narration text and per-line narration audio, staged characters, caption timing,
+shot count and coverage, **environment variety** (≥3 sets), **camera variety**,
+repeated compositions, **physical action**, **voiceover-only narration**,
+**world-space walking**, **visuals match narration**, and shot/word coverage.
+Failing checks trigger a limited retry; warnings are reported, not hidden.
+`core/qa/vision.ts` adds a two-frame vision review when a vision model is set.
 
 ## Commands
 
@@ -23,7 +25,7 @@ node scripts/render-cli.mjs "idea" --stills 1.5,7,16    # inspect framing withou
 npx electron . --smoke                         # launches the real desktop window and saves a UI capture
 ```
 
-## Unit tests (`tests/run.ts`, 14 tests)
+## Unit tests (`tests/run.ts`, 16 tests)
 
 - Five distinct, deterministic concepts per idea; eight beats each.
 - Same idea produces the same concept set; different ideas produce different scripts.
@@ -70,3 +72,25 @@ npx electron . --smoke                         # launches the real desktop windo
 
 Not verified: installed-from-installer launch (only the unpacked build was run),
 AI quality with a hosted model, and a UI click-through beyond the smoke capture.
+
+## Session 4 verification (shot-directed production)
+
+| Check | Command | Result |
+| --- | --- | --- |
+| Types | `npx tsc --noEmit` | clean |
+| Unit tests | `npm test` | 16/16 |
+| AI director | `tools/trystory.ts "a king defends his fortress..."` | AI script + 24 shots / 6 sets, no issues |
+| Full AI render (8 lines) | `render-cli --ai --provider piper` (720x1280) | 38.0 s, 32 shots, 5 sets, 23/24 QA, vision pass |
+| Full AI render (9 lines, latest build) | same command | 28.89 s, 27 shots, 5 sets, 22/24 QA, vision warning |
+
+Latest render facts: 867 frames, 27 distinct camera setups, 27/27 shots with a
+physical action, 9/9 narration lines with audio, 5 sets (throne-hall,
+castle-wall, market, workshop, harbor). QA `ok = true`; warnings are the literal
+word-overlap check on three abstract lines and a vision-model set mismatch on one
+sampled frame. Contact sheets and MP4s are under `media/final4/` and
+`media/final5/` (gitignored).
+
+Visual fixes verified by inspection across these runs: actors stand on the
+rampart/quay/bridge floor instead of being buried; market stalls no longer hide
+the cast; over-the-shoulder heads are no longer cropped; a raycast guard picks an
+unobstructed azimuth when a banner/wall/prop crosses the lens.

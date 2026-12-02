@@ -29,7 +29,8 @@ function ik(tx: number, ty: number, sx: number, sy: number, L1: number, L2: numb
 
 export type CardAction =
   | 'idle' | 'walk' | 'talk' | 'point' | 'wave' | 'shrug' | 'cheer' | 'think' | 'present'
-  | 'proud' | 'eureka' | 'slump' | 'flex' | 'bounce' | 'cross' | 'pull' | 'wink' | 'lookSide';
+  | 'proud' | 'eureka' | 'slump' | 'flex' | 'bounce' | 'cross' | 'pull' | 'wink' | 'lookSide'
+  | 'run' | 'sit' | 'kneel' | 'fight' | 'carry' | 'grab' | 'build' | 'drive' | 'throw' | 'climb' | 'row';
 
 type Arm = [number, number, number];
 type Leg = [number, number, number, number];
@@ -205,6 +206,88 @@ const ACTS: Record<CardAction, (c: Ctx) => Pose> = {
     p.lookY = 0.015; p.look = 0.4; p.brow = 0.015; p.hat = 0.03 * Math.sin(Math.PI * cl((c.lf - 4) / 8));
     return p;
   },
+  run: (c) => {
+    const p = walk({ ...c, pace: c.pace * 1.45 }, 1.4);
+    p.lean = 0.2; p.hd = 0.03 * Math.sin(c.f * 0.9);
+    p.aR = [-0.9 * Math.sin(c.t * 11), 0.3 + 0.35 * pos(-Math.sin(c.t * 11)), 0];
+    p.aL = [0.9 * Math.sin(c.t * 11), 0.3 + 0.35 * pos(Math.sin(c.t * 11)), 0];
+    return p;
+  },
+  sit: (c) => {
+    const p = idle(c);
+    // thighs horizontal, shins down: the ground solve puts the hips at seat height
+    p.lL = [1.45, -1.45, 0.32, 0]; p.lR = [1.42, -1.42, 0.32, 0];
+    p.tsy = 1.01; p.lean = -0.05; p.hd = 0.02;
+    p.aL = [0.55, 0.25, 0]; p.aR = [0.55, 0.25, 0];
+    return p;
+  },
+  kneel: (c) => {
+    const p = idle(c);
+    p.lL = [1.5, -1.5, 0.42, 0]; p.lR = [0.2, -1.75, 0, 1];
+    p.y = -0.1; p.lean = 0.16; p.hd = 0.06; p.sh = -0.02;
+    p.aL = [0.75, 0.35, 0]; p.aR = [0.7, 0.3, 0]; p.hR = 'open';
+    return p;
+  },
+  fight: (c) => {
+    const p = idle(c), jab = c.f * 0.42;
+    const hit = Math.pow(pos(Math.sin(jab)), 3);
+    p.lean = 0.14; p.lL = [-0.15, 0, 0, 0]; p.lR = [0.15, 0, 0, 0]; p.tilt = 0.04;
+    p.aR = armIK(0.34 + 0.12 * hit, 1.18, 1);
+    p.aL = armIK(0.16, 1.28, 1);
+    p.hR = 'fist'; p.hL = 'fist'; p.hd = 0.04; p.brow = 0.015;
+    p.turn = 0.2;
+    return p;
+  },
+  carry: (c) => {
+    const p = walk(c, 0.6);
+    p.aL = [1.34 + 0.02 * Math.sin(c.t * 3), 0.52, 0]; p.aR = [1.34 - 0.02 * Math.sin(c.t * 3), 0.52, 0];
+    p.hL = 'fist'; p.hR = 'fist'; p.lean = -0.05; p.hd = 0.03;
+    return p;
+  },
+  grab: (c) => {
+    const p = idle(c), e = sm(c.lf / 7);
+    p.aR = armIK(0.24, -0.12, 1); p.aL = armIK(0.1, 0.1, 1);
+    p.hR = 'open'; p.hL = 'open'; p.lean = 0.3 * e; p.hd = 0.12 * e; p.lookY = -0.03;
+    p.lL = [0.12, 0, 0, 0]; p.lR = [-0.08, 0, 0, 0.05];
+    return p;
+  },
+  build: (c) => {
+    const p = idle(c), swing = Math.sin(c.f * 0.33), lift = pos(swing);
+    p.aR = armIK(0.2 + 0.1 * lift, 1.85 - 0.75 * lift, 1);
+    p.aL = armIK(0.12, 0.95, 1); p.hR = 'fist'; p.hL = 'fist';
+    p.lean = 0.12 + 0.1 * lift; p.hd = 0.06; p.lL = [-0.1, 0, 0, 0]; p.lR = [0.1, 0, 0, 0];
+    return p;
+  },
+  drive: (c) => {
+    const p = ACTS.sit(c);
+    p.aL = [1.5, 0.25, 0]; p.aR = [1.5, 0.25, 0]; p.hL = 'fist'; p.hR = 'fist';
+    p.hd = 0.04; p.turn = 0.05 + 0.05 * Math.sin(c.t * 0.8);
+    return p;
+  },
+  throw: (c) => {
+    const p = idle(c), u = cl(c.lf / 12);
+    const wind = u < 0.45 ? 1 - u / 0.45 : 0;
+    const rel = u >= 0.45 ? (u - 0.45) / 0.55 : 0;
+    p.aR = armIK(0.05, 1.9 * wind + 1.35 * rel, 1);
+    p.aL = armIK(-0.1, 0.9, 1); p.hR = 'fist';
+    p.lean = -0.12 * wind + 0.18 * rel; p.turn = 0.25 - 0.3 * rel; p.tilt = -0.04 * rel;
+    p.lL = [0.1, 0, 0, 0]; p.lR = [-0.12, 0, 0, 0];
+    return p;
+  },
+  climb: (c) => {
+    const p = idle(c), ph = c.f * 0.22;
+    p.aR = [2.6 + 0.25 * Math.sin(ph), 0.12, 0]; p.aL = [2.6 - 0.25 * Math.sin(ph), 0.12, 0];
+    p.hR = 'fist'; p.hL = 'fist'; p.lean = 0.1; p.hd = 0.08;
+    p.lR = [0.55 + 0.3 * Math.sin(ph), -0.7, 0, 0]; p.lL = [0.55 - 0.3 * Math.sin(ph), -0.7, 0, 0];
+    p.y = 0.04 * Math.sin(ph) + 0.06;
+    return p;
+  },
+  row: (c) => {
+    const p = ACTS.sit(c), ph = c.f * 0.16;
+    p.aR = [1.15 + 0.4 * Math.sin(ph), 0.4, 0]; p.aL = [1.15 - 0.4 * Math.sin(ph), 0.4, 0];
+    p.lean = -0.16 + 0.2 * pos(Math.sin(ph)); p.turn = 0.1 + 0.25 * Math.sin(ph);
+    return p;
+  },
 };
 
 function viseme(f: number, s: number): Vis {
@@ -232,6 +315,8 @@ export type CardFrame = {
   /** 0..1 blend from the previous action */
   blend: number;
   prevAction?: CardAction;
+  /** head yaw in radians, independent of the body (look at a prop/partner) */
+  headYaw?: number;
 };
 
 const ZT: Record<View, { lL: number; lR: number; body: number; aL: number; aR: number; head: number }> = {
@@ -298,9 +383,10 @@ function placeIF(g: THREE.Group, t: InkFill, sx: number, sy: number) {
 }
 
 export const CARD_ACTIONS: Record<string, CardAction> = {
-  idle: 'idle', talk: 'talk', point: 'point', wave: 'point', shrug: 'shrug', walk: 'walk', run: 'walk',
-  reach: 'present', hold: 'present', inspect: 'think', celebrate: 'cheer', panic: 'bounce', sit: 'idle',
-  fall: 'slump', lift: 'flex', press: 'point', type: 'talk',
+  idle: 'idle', talk: 'talk', point: 'point', wave: 'point', shrug: 'shrug', walk: 'walk', run: 'run',
+  reach: 'present', hold: 'carry', inspect: 'think', celebrate: 'cheer', panic: 'bounce', sit: 'sit',
+  kneel: 'kneel', fall: 'slump', lift: 'carry', press: 'point', type: 'talk', fight: 'fight',
+  carry: 'carry', grab: 'grab', build: 'build', drive: 'drive', throw: 'throw', climb: 'climb', row: 'row',
 };
 export const CARD_EXPRESSIONS: Record<string, Expr> = {
   neutral: 'neutral', happy: 'happy', sad: 'sad', angry: 'angry', surprised: 'surprised',
@@ -534,6 +620,9 @@ export class CardCharacter {
 
     this.neck.position.set(0, SK.NECK * p.tsy + p.sh * 0.6 + p.hy, Z.head);
     this.neck.rotation.z = p.hd;
+    // head turns independently of the body; the face card is a child of the
+    // head group so features and hair stay attached at every angle
+    this.headGroup.rotation.y = cl(fr.headYaw ?? 0, -0.62, 0.62);
     const hk = this.hk;
     this.faceGroup.position.set((side ? 0.12 : 0.16) * p.turn * hk, p.lookY * hk, 0.002);
     this.faceGroup.scale.set(hk * (1 - 0.22 * Math.min(1, Math.abs(p.turn))), hk, 1);

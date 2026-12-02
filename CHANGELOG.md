@@ -1,5 +1,35 @@
 # CHANGELOG
 
+## Session 4 — shot-directed production
+
+- Storyboard IR is now a production plan: each narration line owns 3-4 `Shot`s,
+  each with its own environment, staging, camera, lighting and word range.
+  Narration stays the timing authority; shot boundaries snap to measured words.
+- Set bank grown from 8 rooms to 22 cinematic sets (castle, castle wall,
+  village, market, harbor, battlefield, throne hall, workshop, forest, bridge,
+  temple, house, street, store, lab, kitchen, elevator, train, desert, space,
+  stage). Sets expose their walkable floor height and a clear stage mark, so the
+  cast stands on the rampart/quay/bridge instead of buried to the chest, and
+  market stalls no longer hide the actors.
+- Subject-solved camera ported from PremKit's framing ideas: close-up, OTS,
+  low/high, overhead, aerial, tracking, crane, orbit, whip-pan and dolly-through,
+  with framing parameters (not raw coordinates) animated.
+- Silent-actor rule: the narrator is never on screen, `talking` is forced to 0,
+  and the AI is told no dialogue/lip-sync. Idle/talk beats are staged as
+  physical actions.
+- AI director: the model chooses one beat per line (set, action, subject, prop,
+  objective); the engine expands it into coverage. Plans with fewer than three
+  sets or fewer than half physical lines are rejected with reasons.
+- Script expansion: if a local model returns 6-8 lines, one follow-up asks for
+  the missing beats to reach the 9-11 line, 45-60 s target.
+- Narration robustness: curly quotes/em dashes are normalised before Piper, and
+  a failed line is retried with the Windows voice instead of leaving silence.
+- QA: shot count/coverage, set variety, camera variety, repeated compositions,
+  physical actions, voiceover-only narration, world-space walking, per-line
+  narration audio. Vision review now sends two frames so a 4096-token model can
+  answer.
+- 16 unit tests (new: director plans multiple sets/shots).
+
 ## Session 3 — AI-first engine, real installer
 
 - AI providers reworked into presets with reachability probing, JSON repair and

@@ -1,11 +1,22 @@
 import type { Storyboard } from '../schema';
 import type { CaptionCue } from '../anim/captions';
 
+export interface ShotTiming {
+  shotId: string;
+  /** seconds from the start of the narration scene */
+  start: number;
+  duration: number;
+}
+
 export interface SceneTiming {
   sceneId: string;
   start: number;
   duration: number;
   captions: CaptionCue[];
+  /** shot boundaries, snapped to the measured narration words */
+  shots?: ShotTiming[];
+  /** true when this line has its own narration audio in the mix */
+  narrated?: boolean;
   /** RMS speech envelope, one value per rendered frame, 0..1 */
   envelope: number[];
 }

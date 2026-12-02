@@ -42,6 +42,21 @@ export interface NarrationRequest {
   manualFile?: string;
 }
 
+/**
+ * Models love curly quotes and em dashes; several offline TTS engines fail on
+ * them (Piper exits with an empty wave). Normalise before speaking so a valid
+ * script line can never silently lose its voiceover.
+ */
+export function normalizeSpeech(text: string): string {
+  return text
+    .replace(/[\u2018\u2019\u02bc]/g, "'")
+    .replace(/[\u201c\u201d]/g, '"')
+    .replace(/[\u2013\u2014]/g, '-')
+    .replace(/\u00a0/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 export interface NarrationProvider {
   info(): Promise<NarrationProviderInfo>;
   speak(req: NarrationRequest): Promise<AudioData>;
@@ -121,7 +136,7 @@ export class PiperProvider implements NarrationProvider {
       child.stderr.on('data', (d: Buffer) => (err += d.toString()));
       child.on('error', reject);
       child.on('close', (code) => (code === 0 ? resolve() : reject(new Error(`piper failed: ${err.slice(-400)}`))));
-      child.stdin.write(req.text);
+      child.stdin.write(normalizeSpeech(req.text));
       child.stdin.end();
     });
     if (!fs.existsSync(req.outWav)) throw new Error('piper produced no audio file');
@@ -146,7 +161,7 @@ export class SapiProvider implements NarrationProvider {
   async speak(req: NarrationRequest): Promise<AudioData> {
     const voices = await listVoices();
     const voice = req.voice || pickVoice(voices);
-    return synthesizeLine(req.text, req.outWav, { voice, rate: 0 });
+    return synthesizeLine(normalizeSpeech(req.text), req.outWav, { voice, rate: 0 });
   }
 }
 
@@ -205,7 +220,7 @@ export class ElevenLabsProvider implements NarrationProvider {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'xi-api-key': key },
       body: JSON.stringify({
-        text: req.text,
+        text: normalizeSpeech(req.text),
         model_id: 'eleven_turbo_v2_5',
         voice_settings: { stability: 0.4, similarity_boost: 0.75, style: 0.35 },
       }),

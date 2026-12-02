@@ -21,6 +21,19 @@ export const EnvironmentId = z.enum([
   'kitchen',
   'elevator',
   'store',
+  // cinematic set bank: the world of the story is built from these
+  'castle',
+  'castle-wall',
+  'village',
+  'market',
+  'harbor',
+  'battlefield',
+  'throne-hall',
+  'workshop',
+  'forest',
+  'bridge',
+  'house',
+  'temple',
 ]);
 export type EnvironmentId = z.infer<typeof EnvironmentId>;
 
@@ -53,10 +66,19 @@ export const ActionId = z.enum([
   'celebrate',
   'panic',
   'sit',
+  'kneel',
   'fall',
   'lift',
   'press',
   'type',
+  'fight',
+  'carry',
+  'grab',
+  'build',
+  'drive',
+  'throw',
+  'climb',
+  'row',
 ]);
 export type ActionId = z.infer<typeof ActionId>;
 
@@ -71,11 +93,20 @@ export const CameraMove = z.enum([
   'orbit',
   'handheld',
   'crane-up',
+  'crane-down',
+  'tracking',
+  'aerial-drift',
+  'whip-pan',
+  'dolly-through',
 ]);
 export type CameraMove = z.infer<typeof CameraMove>;
 
-export const ShotSize = z.enum(['wide', 'medium', 'closeup', 'extreme-closeup']);
+export const ShotSize = z.enum(['wide', 'full', 'medium', 'closeup', 'extreme-closeup']);
 export type ShotSize = z.infer<typeof ShotSize>;
+
+/** Where the camera sits relative to the framed subject. */
+export const ShotAngle = z.enum(['eye', 'low', 'high', 'overhead', 'aerial']);
+export type ShotAngle = z.infer<typeof ShotAngle>;
 
 export const SfxId = z.enum([
   'whoosh',
@@ -135,12 +166,15 @@ export type ActorPlacement = z.infer<typeof ActorPlacement>;
 export const ActionCue = z.object({
   characterId: z.string(),
   action: ActionId,
-  /** seconds relative to scene start */
+  /** seconds relative to shot start */
   start: z.number().min(0),
   duration: z.number().min(0.2).max(20),
   /** loop walking/running cycles */
   loop: z.boolean().default(false),
   target: z.string().optional().describe('prop or character id the action aims at'),
+  /** walk/run destination in set space (world-space travel, not walking in place) */
+  toX: z.number().optional(),
+  toZ: z.number().optional(),
 });
 export type ActionCue = z.infer<typeof ActionCue>;
 
@@ -155,7 +189,14 @@ export type ExpressionCue = z.infer<typeof ExpressionCue>;
 export const CameraCue = z.object({
   move: CameraMove.default('static'),
   shot: ShotSize.default('medium'),
-  /** optional explicit focus point in world space */
+  angle: ShotAngle.default('eye'),
+  /** camera azimuth around the framed subject, degrees; 0 = in front of them */
+  azimuth: z.number().default(0),
+  /** character id to frame, or 'set' to frame the whole location */
+  subject: z.string().default('set'),
+  /** second character for an over-the-shoulder / two-shot composition */
+  partner: z.string().optional(),
+  /** optional explicit focus point in world space (used when subject is 'set') */
   focusX: z.number().default(0),
   focusY: z.number().default(1.1),
   focusZ: z.number().default(0),
@@ -173,6 +214,7 @@ export const LightingCue = z.object({
   ambientIntensity: z.number().min(0).max(2).default(0.6),
   rimIntensity: z.number().min(0).max(3).default(0.8),
 });
+export type LightingCue = z.infer<typeof LightingCue>;
 
 export const PropSpec = z.object({
   id: z.string(),
@@ -193,6 +235,32 @@ export const SfxCue = z.object({
 });
 export type SfxCue = z.infer<typeof SfxCue>;
 
+/**
+ * One camera setup: the production unit. A narration line is broken into
+ * several shots, each with its own set, staging, camera and action. The words
+ * it covers anchor it to the voiceover (wordStart is inclusive, wordEnd is the
+ * first word NOT covered, so the shots of a scene tile its words exactly).
+ */
+export const Shot = z.object({
+  id: z.string(),
+  wordStart: z.number().int().min(0).default(0),
+  wordEnd: z.number().int().min(1).default(1),
+  environment: EnvironmentId,
+  timeOfDay: TimeOfDay.default('day'),
+  variation: z.number().int().default(0),
+  lighting: LightingCue.prefault({}),
+  camera: CameraCue.prefault({}),
+  actors: z.array(ActorPlacement).min(0).max(6).default([]),
+  actions: z.array(ActionCue).default([]),
+  expressions: z.array(ExpressionCue).default([]),
+  props: z.array(PropSpec).default([]),
+  /** one sentence describing what this shot must communicate */
+  objective: z.string().default(''),
+  sfx: z.array(SfxCue).default([]),
+  transitionIn: z.enum(['cut', 'fade', 'dip', 'dissolve', 'whip']).default('cut'),
+});
+export type Shot = z.infer<typeof Shot>;
+
 export const Scene = z.object({
   id: z.string(),
   /** planned duration before narration fitting; the pipeline re-times scenes */
@@ -209,13 +277,15 @@ export const Scene = z.object({
   props: z.array(PropSpec).default([]),
   /** one sentence describing what the shot must communicate */
   objective: z.string().default(''),
-  narration: z.object({
-    text: z.string(),
-    /** speaking character, or narrator when omitted */
-    speaker: z.string().optional(),
-  }),
+  /**
+   * Narration is voiceover only. There is deliberately no speaker/lip-sync
+   * field: characters are silent actors and the narrator is not in the scene.
+   */
+  narration: z.object({ text: z.string() }),
   sfx: z.array(SfxCue).default([]),
   transitionIn: z.enum(['cut', 'fade', 'dip']).default('cut'),
+  /** the shot list; when empty the legacy scene staging is rendered as one shot */
+  shots: z.array(Shot).default([]),
 });
 export type Scene = z.infer<typeof Scene>;
 
@@ -296,6 +366,7 @@ export function validateStoryboard(input: unknown): { ok: boolean; issues: Valid
     issues.push({ level: 'error', path: 'characters', message: 'Duplicate character ids' });
   }
   const seen = new Set<string>();
+  const shotIds = new Set<string>();
   for (const scene of sb.scenes) {
     if (seen.has(scene.id)) {
       issues.push({ level: 'error', path: `scenes.${scene.id}`, message: 'Duplicate scene id' });
@@ -304,44 +375,53 @@ export function validateStoryboard(input: unknown): { ok: boolean; issues: Valid
     if (!scene.narration.text.trim()) {
       issues.push({ level: 'error', path: `scenes.${scene.id}.narration`, message: 'Empty narration line' });
     }
-    for (const a of scene.actors) {
-      if (!ids.has(a.characterId)) {
-        issues.push({
-          level: 'error',
-          path: `scenes.${scene.id}.actors`,
-          message: `Unknown character "${a.characterId}"`,
-        });
+    const words = scene.narration.text.trim().split(/\s+/).filter(Boolean).length;
+    const checkStaging = (where: string, actors: typeof scene.actors, actions: typeof scene.actions, expressions: typeof scene.expressions) => {
+      for (const a of actors) {
+        if (!ids.has(a.characterId)) {
+          issues.push({ level: 'error', path: `${where}.actors`, message: `Unknown character "${a.characterId}"` });
+        }
       }
-    }
-    if (scene.narration.speaker && !ids.has(scene.narration.speaker)) {
-      issues.push({
-        level: 'error',
-        path: `scenes.${scene.id}.narration.speaker`,
-        message: `Unknown speaker "${scene.narration.speaker}"`,
-      });
-    }
-    for (const cue of [...scene.actions, ...scene.expressions]) {
-      if (!ids.has(cue.characterId)) {
-        issues.push({
-          level: 'error',
-          path: `scenes.${scene.id}`,
-          message: `Cue references unknown character "${cue.characterId}"`,
-        });
+      for (const cue of [...actions, ...expressions]) {
+        if (!ids.has(cue.characterId)) {
+          issues.push({ level: 'error', path: where, message: `Cue references unknown character "${cue.characterId}"` });
+        }
       }
-      if (cue.start + cue.duration > scene.duration + 0.01) {
-        issues.push({
-          level: 'warning',
-          path: `scenes.${scene.id}`,
-          message: `Cue overruns scene by ${(cue.start + cue.duration - scene.duration).toFixed(2)}s`,
-        });
-      }
-    }
+    };
+    checkStaging(`scenes.${scene.id}`, scene.actors, scene.actions, scene.expressions);
     if (scene.actors.length === 0) {
       issues.push({
         level: 'warning',
         path: `scenes.${scene.id}.actors`,
         message: 'Scene has no characters; animation review will flag empty staging',
       });
+    }
+    for (const shot of scene.shots) {
+      if (shotIds.has(shot.id)) {
+        issues.push({ level: 'error', path: `shots.${shot.id}`, message: 'Duplicate shot id' });
+      }
+      shotIds.add(shot.id);
+      if (shot.wordEnd <= shot.wordStart || shot.wordEnd > Math.max(1, words)) {
+        issues.push({
+          level: 'error',
+          path: `scenes.${scene.id}.shots.${shot.id}`,
+          message: `Word range ${shot.wordStart}-${shot.wordEnd} does not fit a ${words}-word line`,
+        });
+      }
+      checkStaging(`scenes.${scene.id}.shots.${shot.id}`, shot.actors, shot.actions, shot.expressions);
+    }
+    if (scene.shots.length > 0) {
+      const covered = new Array<number>(words).fill(0);
+      for (const shot of scene.shots) {
+        for (let w = shot.wordStart; w < Math.min(shot.wordEnd, words); w++) covered[w]++;
+      }
+      if (covered.some((n) => n === 0)) {
+        issues.push({
+          level: 'warning',
+          path: `scenes.${scene.id}.shots`,
+          message: 'Shot word ranges do not cover the whole narration line',
+        });
+      }
     }
   }
   const total = sb.scenes.reduce((acc, s) => acc + s.duration, 0);
